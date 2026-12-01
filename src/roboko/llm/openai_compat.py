@@ -3,6 +3,8 @@ vLLM, Azure AI Foundry, LiteLLM proxies, ..."""
 
 from __future__ import annotations
 
+import base64
+
 from .base import LLMClient, LLMError
 from .http import post_json
 
@@ -27,14 +29,24 @@ class OpenAICompatClient(LLMClient):
                 f"Bearer {api_key}" if auth_header == "Authorization" else api_key
             )
 
-    def complete(self, system, user, *, json_mode=False, temperature=0.2, max_tokens=4096):
+    @staticmethod
+    def _content(user: str, images):
+        if not images:
+            return user
+        parts = [{"type": "text", "text": user}]
+        for png in images:
+            url = "data:image/png;base64," + base64.b64encode(png).decode()
+            parts.append({"type": "image_url", "image_url": {"url": url}})
+        return parts
+
+    def complete(self, system, user, *, json_mode=False, temperature=0.2, max_tokens=4096, images=None):
         payload = {
             "model": self.model,
             "temperature": temperature,
             "max_tokens": max_tokens,
             "messages": [
                 {"role": "system", "content": system},
-                {"role": "user", "content": user},
+                {"role": "user", "content": self._content(user, images)},
             ],
         }
         if json_mode:

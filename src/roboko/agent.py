@@ -1,21 +1,26 @@
 """AI exploration: an LLM drives the browser step by step to execute a test case,
-and every successful step is recorded as a replayable script."""
+and every successful step is recorded as a replayable script.
+
+Two flavours share this loop: DOM/accessibility-tree mode (cheap, default) and vision mode
+(the screenshot is attached too, and coordinate clicks are allowed as a last resort).
+"""
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
 from .browser import AssertionFailed, Page, StepError
-from .browser.locators import build_locators
+from .browser.locators import accessible_name, build_locators, implicit_role
 from .executor import describe, execute
 from .llm import LLMClient, LLMError, extract_json
 from .recording import StepLog, StepRecorder
 
 SYSTEM = """You are a careful QA automation agent controlling a real Chrome browser to execute ONE test case.
-Each turn you get the page snapshot (numbered interactive elements). Reply with ONE JSON object only.
+Each turn you get the page snapshot (numbered interactive elements with role and accessible name).
+Reply with ONE JSON object only.
 Actions:
 {"action":"click","index":N}
-{"action":"type","index":N,"text":"..."}      use {{name}} placeholders for secrets, never invent credentials
+{"action":"type","index":N,"text":"..."}      use {{name}} placeholders for secrets and test data, never invent credentials
 {"action":"select","index":N,"text":"option label"}
 {"action":"press","key":"ENTER|TAB|ESCAPE"}
 {"action":"navigate","url":"/path or absolute URL"}
@@ -27,12 +32,17 @@ Rules: do the minimum steps needed; before verdict "pass" add at least one asser
 that proves the expected result; use verdict "fail" if the app clearly misbehaves or the goal is impossible; \
 never leave the application under test."""
 
+VISION_ADDENDUM = """
+VISION MODE: a screenshot is attached. Prefer numbered elements. Only if no numbered element matches what you
+see (e.g. canvas or unlabelled widgets), you may use {"action":"click_xy","x":N,"y":N} with viewport pixel
+coordinates from the screenshot. Coordinates are fragile, so use them sparingly."""
+
 MAX_CONSECUTIVE_ERRORS = 3
 
 
 @dataclass
 class Outcome:
-    status: str  # passed | failed | error
+    status: str  # passed | failed | error | skipped
     message: str
     logs: list[StepLog] = field(default_factory=list)
     recording: dict | None = None
@@ -42,10 +52,12 @@ class Outcome:
 def _render(snap: dict) -> str:
     lines = [f"URL: {snap['url']}", f"Title: {snap['title']}", "Elements:"]
     for e in snap["elements"]:
-        bits = [f"[{e['i']}] {e['tag']}" + (f"({e['type']})" if e.get("type") else "")]
-        for key in ("text", "name", "placeholder", "aria"):
-            if e.get(key):
-                bits.append(f'{key}="{e[key]}"')
+        role, name = implicit_role(e) or e["tag"], accessible_name(e)
+        bits = [f"[{e['i']}] {role}" + (f' "{name}"' if name else "")]
+        if e.get("type") and e["type"] not in ("text", ""):
+            bits.append(f"type={e['type']}")
+        if e.get("placeholder") and e["placeholder"] != name:
+            bits.append(f'placeholder="{e["placeholder"]}"')
         if e.get("disabled"):
             bits.append("DISABLED")
         lines.append(" ".join(bits))
@@ -53,24 +65,27 @@ def _render(snap: dict) -> str:
     return "\n".join(lines)
 
 
-def _prompt(case: dict, creds: dict, history: list[str], snap: dict) -> str:
+def _prompt(case: dict, secrets: dict, history: list[str], snap: dict, data: dict | None = None) -> str:
     steps = "\n".join(f"- {s}" for s in case.get("steps", []))
-    secrets = ", ".join("{{" + k + "}}" for k in creds) or "(none)"
+    names = ", ".join("{{" + k + "}}" for k in secrets) or "(none)"
     pre = "; ".join(case.get("preconditions") or []) or "(none)"
-    data = ", ".join(f"{k}={v}" for k, v in (case.get("test_data") or {}).items()) or "(none)"
+    merged = {**(case.get("test_data") or {}), **(data or {})}
+    values = ", ".join("{{" + k + "}}=" + str(v) for k, v in merged.items()) or "(none)"
     return (
         f"TEST CASE: {case['title']} [{case.get('test_type', 'functional')}]\n"
-        f"{case.get('description', '')}\nPreconditions: {pre}\nTest data: {data}\nSteps:\n{steps}\n"
-        f"Expected: {case.get('expected', '')}\nSecret placeholders available: {secrets}\n\n"
+        f"{case.get('description', '')}\nPreconditions: {pre}\n"
+        f"Test data (type the {{{{placeholder}}}}, never the literal value): {values}\nSteps:\n{steps}\n"
+        f"Expected: {case.get('expected', '')}\nSecret placeholders available: {names}\n\n"
         f"HISTORY:\n{chr(10).join(history) or '(none yet)'}\n\nCURRENT PAGE:\n{_render(snap)}"
     )
 
 
-def _ask(client: LLMClient, prompt: str) -> dict:
+def _ask(client: LLMClient, prompt: str, system: str, images: list[bytes] | None = None) -> dict:
     last: Exception | None = None
     for _ in range(2):
         try:
-            action = extract_json(client.complete(SYSTEM, prompt, json_mode=True, max_tokens=500))
+            reply = client.complete(system, prompt, json_mode=True, max_tokens=500, images=images)
+            action = extract_json(reply)
             if isinstance(action, dict) and "action" in action:
                 return action
         except LLMError as exc:
@@ -88,17 +103,21 @@ def explore(
     credentials: dict,
     recorder: StepRecorder,
     max_steps: int = 25,
+    data: dict | None = None,
+    vision: bool = False,
 ) -> Outcome:
     """Run the test case with the LLM in the loop and return the outcome + recording."""
     recorded: list[dict] = []
     history: list[str] = []
     errors = 0
+    system = SYSTEM + (VISION_ADDENDUM if vision else "")
+    values = {**credentials, **(data or {})}
 
     def run_step(step: dict, element: dict | None = None, idx: int | None = None) -> bool:
         nonlocal errors
         desc = describe(step, element)
         try:
-            execute(page, step, base_url=base_url, credentials=credentials, idx=idx)
+            execute(page, step, base_url=base_url, credentials=values, idx=idx)
         except AssertionFailed as exc:
             recorder.log(page, desc, "failed", str(exc))
             raise
@@ -113,11 +132,18 @@ def explore(
         recorded.append(step)
         return True
 
+    def reject(kind: str, why: str) -> bool:
+        nonlocal errors
+        history.append(f"{len(history) + 1}. {kind} -> ERROR {why}")
+        errors += 1
+        return errors >= MAX_CONSECUTIVE_ERRORS
+
     try:
         run_step({"action": "navigate", "url": ""})
         for _ in range(max_steps):
             snap = page.snapshot()
-            action = _ask(client, _prompt(case, credentials, history, snap))
+            action = _ask(client, _prompt(case, credentials, history, snap, data), system,
+                          [page.screenshot_png()] if vision else None)
             kind = action["action"]
             if kind == "done":
                 passed = str(action.get("verdict", "")).lower() == "pass"
@@ -131,17 +157,22 @@ def explore(
                     "" if passed else "product_defect",
                 )
             step = {k: v for k, v in action.items() if k not in ("index", "reason", "verdict")}
-            element = None
-            idx = action.get("index")
-            if kind in ("click", "type", "select"):
+            element, idx = None, action.get("index")
+            if kind == "click_xy":
+                if not vision:
+                    if reject(kind, "coordinates are only allowed in vision mode"):
+                        break
+                    continue
+                step["fragile"] = True
+            elif kind in ("click", "type", "select"):
                 element = next((e for e in snap["elements"] if e["i"] == idx), None)
                 if element is None:
-                    history.append(f"{len(history) + 1}. {kind} -> ERROR no element with index {idx}")
-                    errors += 1
-                    if errors >= MAX_CONSECUTIVE_ERRORS:
+                    if reject(kind, f"no element with index {idx}"):
                         break
                     continue
                 step["locators"] = build_locators(element)
+                step["hint"] = {"role": implicit_role(element), "name": accessible_name(element),
+                                "tag": element.get("tag", "")}  # lets replay self-heal locally
             if not run_step(step, element, idx) and errors >= MAX_CONSECUTIVE_ERRORS:
                 break
         return Outcome("error", "Agent could not complete the test case (too many errors or steps).",

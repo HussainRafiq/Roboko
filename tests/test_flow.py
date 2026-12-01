@@ -43,7 +43,7 @@ def test_broken_replay_heals_via_ai_and_rerecords():
     _run(pid, ScriptedLLM(LOGIN_SCRIPT), FakePage())
     r = _result(_run(pid, ScriptedLLM(LOGIN_SCRIPT), FakePage(button_label="Log in")))
     assert (r.status, r.mode) == ("passed", "heal")
-    assert "Replay broke" in r.message
+    assert "broke; escalated to agent_dom" in r.message
     # Re-recorded script now works on the changed UI without AI
     assert _result(_run(pid, ScriptedLLM([]), FakePage(button_label="Log in"))).mode == "replay"
 

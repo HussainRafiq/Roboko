@@ -17,7 +17,7 @@ import httpx
 
 from .base import LLMError
 
-ROLES = ("generate", "agent", "analyze")
+ROLES = ("generate", "agent", "analyze", "vision")
 
 # Providers with their own router or a well-known lineup. Edit/extend via `register_auto_models`.
 AUTO_MODELS: dict[str, dict[str, str]] = {
@@ -26,6 +26,7 @@ AUTO_MODELS: dict[str, dict[str, str]] = {
         "generate": "claude-opus-5-5",
         "agent": "claude-sonnet-5-5",
         "analyze": "claude-haiku-5-5",
+        "vision": "claude-sonnet-5-5",
     },
 }
 
@@ -60,7 +61,7 @@ def rank_models(ids: list[str]) -> list[str]:
 def choose(role: str, ranked: list[str]) -> str:
     if not ranked:
         raise LLMError("Provider reported no usable chat models; set `models` explicitly.")
-    if role == "generate":
+    if role in ("generate", "vision"):
         return ranked[-1]
     if role == "analyze":
         return ranked[0]

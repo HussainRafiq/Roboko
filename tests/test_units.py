@@ -39,7 +39,8 @@ def test_locators_prefer_stable_attributes_and_skip_dynamic_ids():
     el = {"tag": "button", "id": "btn-123456", "name": "go", "text": 'Say "hi"', "testid": "go-btn"}
     locs = build_locators(el)
     assert locs[0] == {"by": "css", "value": '[data-testid="go-btn"]'}
-    assert all("btn-123456" not in loc["value"] for loc in locs)
+    assert all("btn-123456" not in loc.get("value", "") for loc in locs)
+    assert {"by": "role", "role": "button", "name": 'Say "hi"'} in locs
     assert locs[-1]["by"] == "xpath"
 
 
@@ -74,8 +75,8 @@ def test_router_fixed_auto_and_per_role_overrides(monkeypatch):
     auto = build_router({"provider": "openrouter", "model": "auto"})
     assert set(auto.describe().values()) == {"openrouter/auto"}
 
-    register_auto_models("anthropic", {"generate": "g", "agent": "a", "analyze": "n"})
+    register_auto_models("anthropic", {"generate": "g", "agent": "a", "analyze": "n", "vision": "v"})
     monkeypatch.setenv("ANTHROPIC_API_KEY", "k")
     anth = build_router({"provider": "anthropic", "model": "auto", "models": {"agent": "custom-x"}})
-    assert anth.describe() == {"generate": "g", "agent": "custom-x", "analyze": "n"}
+    assert anth.describe() == {"generate": "g", "agent": "custom-x", "analyze": "n", "vision": "v"}
     assert anth.for_role("agent").model == "custom-x"

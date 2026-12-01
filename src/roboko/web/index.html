@@ -56,8 +56,8 @@ ${an.flaky_cases.length?`<p class="skipped">Flaky: ${an.flaky_cases.map(esc).joi
 <div class="card"><b>Use-case documents</b> <span class="muted">(pdf, xlsx, docx, csv, md, txt)</span>
 <ul>${docs.map(d=>`<li>${esc(d.filename)} <span class="muted">${d.chars} chars</span></li>`).join('')}</ul>
 <input type="file" id="file" onchange="upload()"><button onclick="generate()">Generate test cases with AI</button></div>
-<div class="card"><b>Test cases</b><table><tr><th>Title</th><th>Type</th><th>Req</th><th>Priority</th><th>Recorded</th><th>Pass rate</th><th></th></tr>
-${cases.map(c=>{const s=an.cases.find(x=>x.case_id==c.id);return `<tr><td>${esc(c.title)}<div class="muted">${c.steps.map(esc).join(' → ')}</div></td><td>${esc(c.test_type)}</td><td>${esc(c.requirement_ref)}</td><td>${esc(c.priority)}</td><td>${c.recorded?'✓':'–'}</td><td>${s?s.pass_rate+'%':'–'}</td><td><button class="sec" onclick="del(${c.id})">✕</button></td></tr>`}).join('')}</table>
+<div class="card"><b>Test cases</b><table><tr><th>Title</th><th>Approach</th><th>Type</th><th>Req</th><th>Priority</th><th>Recorded</th><th>Pass rate</th><th></th></tr>
+${cases.map(c=>{const s=an.cases.find(x=>x.case_id==c.id);return `<tr><td>${esc(c.title)}<div class="muted">${c.steps.map(esc).join(' → ')}</div></td><td title="${esc(c.approach_reason)}">${esc(c.approach)}${c.data_sets.length?' ×'+c.data_sets.length:''}</td><td>${esc(c.test_type)}</td><td>${esc(c.requirement_ref)}</td><td>${esc(c.priority)}</td><td>${c.recorded?'✓':'–'}</td><td>${s?s.pass_rate+'%':'–'}</td><td><button class="sec" onclick="del(${c.id})">✕</button></td></tr>`}).join('')}</table>
 <div class="row" style="margin-top:8px"><select id="mode" style="width:auto"><option>auto</option><option>explore</option><option>replay</option></select>
 <button onclick="run()">▶ Run tests</button></div></div>
 <div class="card"><b>Release sign-off</b> <span class="${so.decision=='GO'?'passed':'failed'}"><b>${so.decision}</b></span>

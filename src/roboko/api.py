@@ -6,7 +6,7 @@ import threading
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, File, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse
+from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -42,6 +42,10 @@ class CaseIn(BaseModel):
     requirement_ref: str | None = None
     preconditions: list[str] | None = None
     test_data: dict | None = None
+    approach: str | None = None
+    keywords: str | None = None
+    data_sets: list[dict] | None = None
+    api_spec: dict | None = None
     enabled: bool | None = None
     reset_recording: bool = False
 
@@ -159,7 +163,9 @@ def create_app() -> FastAPI:
                     steps=body.steps or [], expected=body.expected or "",
                     priority=body.priority or "medium", test_type=body.test_type or "functional",
                     requirement_ref=body.requirement_ref or "", preconditions=body.preconditions or [],
-                    test_data=body.test_data or {}, source="manual")
+                    test_data=body.test_data or {}, approach=body.approach or ("keyword" if body.keywords else "auto"),
+                    keywords=body.keywords or "", data_sets=body.data_sets or [], api_spec=body.api_spec,
+                    source="manual")
         s.add(case)
         s.flush()
         return services.case_dict(case)
@@ -278,6 +284,48 @@ def create_app() -> FastAPI:
         rows = s.scalars(select(Signoff).where(Signoff.project_id == pid).order_by(Signoff.id.desc()))
         return [{"id": r.id, "decision": r.decision, "uat_approved_by": r.uat_approved_by,
                  "notes": r.notes, "created_at": r.created_at} for r in rows]
+
+    # ---- testing approaches
+    @app.get("/api/approaches")
+    def approaches():
+        from .approaches import APPROACHES
+        return {n: a.description for n, a in APPROACHES.items()}
+
+    @app.get("/api/projects/{pid}/strategy")
+    def strategy(pid: int, s: Session = Depends(get_session)):
+        """Which approach ladder each case will use, and why."""
+        from .strategy import explain
+        return [{"case_id": c.id, "title": c.title, "approach": c.approach,
+                 "plan": explain(services.case_dict(c), c.recording is not None)}
+                for c in services.get_project(s, pid).cases]
+
+    @app.get("/api/cases/{cid}/gherkin", response_class=PlainTextResponse)
+    def gherkin(cid: int, s: Session = Depends(get_session)):
+        from .bdd import to_gherkin
+        case = s.get(Case, cid)
+        if case is None:
+            raise LookupError(f"Case {cid} not found")
+        return to_gherkin(services.case_dict(case))
+
+    @app.post("/api/projects/{pid}/import/gherkin", status_code=201)
+    async def import_gherkin(pid: int, file: UploadFile = File(...), s: Session = Depends(get_session)):
+        created = services.import_gherkin(s, pid, (await file.read()).decode("utf-8", errors="replace"))
+        return [services.case_dict(c) for c in created]
+
+    @app.post("/api/projects/{pid}/discover", status_code=202)
+    def discover_site(pid: int, max_pages: int = 15):
+        from .model import discover
+        from .runner import default_page_factory
+
+        def work():
+            page = default_page_factory(True)
+            try:
+                with session_scope() as s:
+                    discover(s, pid, page, max_pages=max_pages)
+            finally:
+                page.close()
+        threading.Thread(target=work, daemon=True).start()
+        return {"started": True}
 
     @app.get("/api/projects/{pid}/models")
     def models(pid: int, s: Session = Depends(get_session)):

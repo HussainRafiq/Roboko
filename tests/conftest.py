@@ -23,9 +23,11 @@ class ScriptedLLM(LLMClient):
     def __init__(self, replies=()):
         self.replies = [r if isinstance(r, str) else json.dumps(r) for r in replies]
         self.prompts: list[str] = []
+        self.images_seen = 0
 
     def complete(self, system, user, **kwargs):
         self.prompts.append(user)
+        self.images_seen += len(kwargs.get("images") or [])
         if not self.replies:
             raise AssertionError("LLM called more times than scripted")
         return self.replies.pop(0)
@@ -82,6 +84,9 @@ class FakePage(Page):
 
     def type_text(self, target, text):
         self.typed[self._elements()[self._resolve(target)]["name"]] = text
+
+    def click_at(self, x, y):
+        self.click({"idx": 2})  # any coordinate "hits" the sign-in button
 
     def select(self, target, option): ...
     def press(self, key): ...

@@ -20,3 +20,7 @@
 - [ ] Authorised active security scans (OWASP ZAP integration)
 - [ ] Scheduled production smoke runs with alerts
 - [ ] Turn production bugs into regression tests in one click
+- [ ] Visual regression (baseline screenshot diffs)
+- [ ] Network interception and mocking in UI tests
+- [ ] Playwright backend for native role locators
+- [ ] Record-by-hand mode (capture a human session as a recording)

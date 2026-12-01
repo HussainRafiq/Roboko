@@ -17,19 +17,57 @@ from selenium.webdriver.support.ui import Select
 
 from .base import BrowserInspector, Page, StepError
 
-SNAPSHOT_JS = """
-const MAX = arguments[0];
-const sel = 'a,button,input,select,textarea,summary,[role=button],[role=link],[role=checkbox],'
+HELPERS_JS = r"""
+const SEL = 'a,button,input,select,textarea,summary,[role=button],[role=link],[role=checkbox],'
   + '[role=tab],[role=menuitem],[onclick],[contenteditable=true]';
 const visible = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e);
   return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
+const roleOf = e => {
+  const r = e.getAttribute('role'); if (r) return r;
+  const t = e.tagName.toLowerCase(), ty = (e.getAttribute('type') || 'text').toLowerCase();
+  if (t === 'a') return e.hasAttribute('href') ? 'link' : '';
+  if (t === 'button' || t === 'summary') return 'button';
+  if (t === 'select') return 'combobox'; if (t === 'textarea') return 'textbox';
+  if (t === 'input') {
+    if (['checkbox', 'radio'].includes(ty)) return ty;
+    if (['submit', 'button', 'reset', 'image'].includes(ty)) return 'button';
+    return ['text', 'email', 'search', 'tel', 'url', 'password', 'number'].includes(ty) ? 'textbox' : '';
+  }
+  return '';
+};
+const nameOf = e => {
+  const a = e.getAttribute('aria-label'); if (a) return a.trim().replace(/\s+/g, ' ');
+  const lb = e.getAttribute('aria-labelledby');
+  if (lb) { const s = lb.split(/\s+/).map(i => document.getElementById(i)).filter(Boolean)
+    .map(n => n.innerText).join(' ').trim(); if (s) return s.replace(/\s+/g, ' '); }
+  if (e.id) { const l = document.querySelector('label[for="' + CSS.escape(e.id) + '"]');
+    if (l && l.innerText.trim()) return l.innerText.trim().replace(/\s+/g, ' '); }
+  const wl = e.closest('label'); if (wl && wl.innerText.trim()) return wl.innerText.trim().replace(/\s+/g, ' ');
+  const t = e.tagName.toLowerCase(), ty = (e.getAttribute('type') || '').toLowerCase();
+  if (t === 'input' && ['submit', 'button', 'reset'].includes(ty)) return (e.value || '').trim();
+  if (['a', 'button', 'summary'].includes(t) || ['button', 'link', 'tab', 'menuitem'].includes(e.getAttribute('role')))
+    return (e.innerText || '').trim().replace(/\s+/g, ' ');
+  return (e.getAttribute('placeholder') || e.getAttribute('title') || e.getAttribute('name') || '').trim();
+};
+"""
+
+FIND_ROLE_JS = HELPERS_JS + """
+const [role, name] = arguments;
+for (const e of document.querySelectorAll(SEL)) {
+  if (visible(e) && roleOf(e) === role && nameOf(e) === name) return e;
+}
+return null;
+"""
+
+SNAPSHOT_JS = HELPERS_JS + """
+const MAX = arguments[0];
 document.querySelectorAll('[data-tp-idx]').forEach(e => e.removeAttribute('data-tp-idx'));
 const out = []; let i = 0;
-for (const e of document.querySelectorAll(sel)) {
+for (const e of document.querySelectorAll(SEL)) {
   if (i >= MAX) break; if (!visible(e)) continue;
   e.setAttribute('data-tp-idx', i);
   const type = (e.getAttribute('type') || '').toLowerCase();
-  out.push({ i, tag: e.tagName.toLowerCase(), type,
+  out.push({ i, tag: e.tagName.toLowerCase(), type, role: roleOf(e), label: nameOf(e),
     text: (e.innerText || (type === 'password' ? '' : e.value) || '').trim().replace(/\\s+/g, ' ').slice(0, 80),
     name: e.getAttribute('name') || '', id: e.id || '', placeholder: e.getAttribute('placeholder') || '',
     aria: e.getAttribute('aria-label') || '', testid: e.getAttribute('data-testid') || '',
@@ -84,8 +122,13 @@ class SeleniumPage(Page, BrowserInspector):
         deadline = time.time() + self.timeout
         while True:
             for loc in locs:
-                by = By.XPATH if loc["by"] == "xpath" else By.CSS_SELECTOR
                 try:
+                    if loc["by"] == "role":
+                        el = self.driver.execute_script(FIND_ROLE_JS, loc["role"], loc["name"])
+                        if el is not None:
+                            return el
+                        continue
+                    by = By.XPATH if loc["by"] == "xpath" else By.CSS_SELECTOR
                     for el in self.driver.find_elements(by, loc["value"]):
                         if el.is_displayed():
                             return el
@@ -174,3 +217,11 @@ class SeleniumPage(Page, BrowserInspector):
         )
         return [{"id": v["id"], "impact": v.get("impact") or "minor", "help": v["help"],
                  "helpUrl": v["helpUrl"], "nodes": len(v["nodes"])} for v in result]
+
+    def click_at(self, x, y):
+        hit = self.driver.execute_script(
+            "const e = document.elementFromPoint(arguments[0], arguments[1]);"
+            "if (!e) return false; e.focus && e.focus(); e.click(); return true;", int(x), int(y))
+        if not hit:
+            raise StepError(f"Nothing to click at ({x}, {y})")
+        time.sleep(self.settle)

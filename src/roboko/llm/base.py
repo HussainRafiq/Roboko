@@ -21,8 +21,9 @@ class LLMClient(ABC):
         json_mode: bool = False,
         temperature: float = 0.2,
         max_tokens: int = 4096,
+        images: list[bytes] | None = None,
     ) -> str:
-        """Return the model's text reply for a single system+user exchange."""
+        """Reply for one system+user exchange. `images` (PNG bytes) need a vision-capable model."""
 
 
 _FENCE = re.compile(r"^```(?:json)?\s*|\s*```$", re.IGNORECASE)

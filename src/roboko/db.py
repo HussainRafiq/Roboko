@@ -68,7 +68,12 @@ class Case(Base):
     requirement_ref: Mapped[str] = mapped_column(String(200), default="")  # traceability
     preconditions: Mapped[list] = mapped_column(JSON, default=list)
     test_data: Mapped[dict] = mapped_column(JSON, default=dict)
-    source: Mapped[str] = mapped_column(String(20), default="ai")  # ai | manual
+    approach: Mapped[str] = mapped_column(String(20), default="auto")  # auto | ui | api | keyword
+    approach_reason: Mapped[str] = mapped_column(Text, default="")  # why the AI chose it
+    data_sets: Mapped[list] = mapped_column(JSON, default=list)  # data-driven rows -> {{key}} values
+    api_spec: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # API-level requests
+    keywords: Mapped[str] = mapped_column(Text, default="")  # keyword-driven script
+    source: Mapped[str] = mapped_column(String(20), default="ai")  # ai | manual | bdd | model
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     recording: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # recorded script
     created_at: Mapped[dt.datetime] = mapped_column(default=utcnow)
@@ -101,6 +106,8 @@ class Result(Base):
     mode: Mapped[str] = mapped_column(String(20))  # explore | replay | heal
     duration: Mapped[float] = mapped_column(Float, default=0.0)
     message: Mapped[str] = mapped_column(Text, default="")
+    approach: Mapped[str] = mapped_column(String(20), default="")  # replay|agent_dom|agent_vision|api|keyword
+    dataset: Mapped[str] = mapped_column(String(300), default="")  # data-driven row label
     failure_type: Mapped[str] = mapped_column(String(20), default="")  # product_defect | test_issue
     defect: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # auto bug report
     steps: Mapped[list] = mapped_column(JSON, default=list)  # step logs with screenshots

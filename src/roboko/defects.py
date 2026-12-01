@@ -64,9 +64,10 @@ def _close(s, project_id: int, fingerprint: str) -> None:
         existing.status, existing.closed_at = "closed", utcnow()
 
 
-def sync_test_defect(s, project_id: int, case_id: int, status: str, report: dict | None) -> None:
+def sync_test_defect(s, project_id: int, case_id: int, status: str, report: dict | None,
+                     variant: str = "") -> None:
     """Failing product defect -> open/reopen. Passing retest -> close."""
-    fingerprint = f"case:{case_id}"
+    fingerprint = f"case:{case_id}" + (f":{variant}" if variant else "")
     if status == "failed" and report:
         _open_or_reopen(s, project_id, fingerprint, case_id=case_id, source="test", category="functional",
                         title=report["title"], severity=report["severity"], report=report)

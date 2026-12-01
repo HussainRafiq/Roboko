@@ -1,21 +1,27 @@
-"""Orchestrates a test run. Depends on abstractions (Page, LLMClient) injected as factories."""
+"""Orchestrates a test run. Depends on abstractions (Page, LLMClient, Approach) injected or registered."""
 
 from __future__ import annotations
 
 import datetime as dt
+import json
 from collections.abc import Callable
 from dataclasses import dataclass
 
 from . import config
-from .agent import Outcome, explore
+from .agent import Outcome
+from .approaches import APPROACHES, CaseContext
 from .browser import Page
 from .db import Case, Project, Result, Run, session_scope, utcnow
 from .defects import build_defect, sync_test_defect
-from .llm import LLMClient, LLMError, LLMRouter, build_router, resolve
+from .llm import LLMClient, LLMRouter, build_router, resolve
+from .plan import merged_plan
 from .recording import StepRecorder
-from .replay import replay
+from .strategy import MODES, ladder
 
-MODES = ("auto", "explore", "replay")
+# What each approach is called in results/reports (legacy `mode` column).
+MODE_OF = {"replay": "replay", "keyword": "replay", "agent_dom": "explore", "agent_vision": "explore",
+           "api": "api"}
+SAVES_RECORDING = ("replay", "agent_dom", "agent_vision")
 
 
 def default_page_factory(headless: bool = True, browser: str = "chrome", viewport: str = "") -> Page:
@@ -46,7 +52,9 @@ def create_run(project_id: int, mode: str = "auto", *, browser: str = "chrome", 
 def _case_dict(c: Case) -> dict:
     return {"title": c.title, "description": c.description, "steps": c.steps, "expected": c.expected,
             "test_type": c.test_type, "preconditions": c.preconditions, "test_data": c.test_data,
-            "priority": c.priority, "requirement_ref": c.requirement_ref}
+            "priority": c.priority, "requirement_ref": c.requirement_ref, "approach": c.approach,
+            "approach_reason": c.approach_reason, "api_spec": c.api_spec, "keywords": c.keywords,
+            "data_sets": c.data_sets}
 
 
 def select_case_ids(project_id: int, *, test_type: str | None = None,
@@ -61,42 +69,40 @@ def select_case_ids(project_id: int, *, test_type: str | None = None,
                 and (not priority or c.priority == priority)]
 
 
-def _run_case(page: Page, case: Case, project: Project, run: Run, deps: RunnerDeps, heal: bool,
-              target_url: str):
-    """Returns (Outcome, mode_used)."""
-    base, creds = target_url, project.credentials or {}
-    shot_dir = config.data_dir() / "runs" / str(run.id) / f"case_{case.id}"
-    rel = f"runs/{run.id}/case_{case.id}"
-    client: LLMClient | LLMRouter | None = None
+def _run_row(page: Page, case: Case, project: Project, run: Run, deps: RunnerDeps, heal: bool,
+             target_url: str, row: dict, clients: dict, row_no: int = 0) -> tuple[Outcome, str, str]:
+    """Run one data row through the approach ladder. Returns (outcome, approach, mode)."""
+    plan = merged_plan(project.plan)
+    creds = {**(project.credentials or {}), **plan["roles"].get((case.test_data or {}).get("role", ""), {})}
+    case_info = _case_dict(case)
+    names = ladder(case_info, mode=run.mode, heal=heal, has_recording=bool(case.recording),
+                   vision_fallback=plan.get("approaches", {}).get("vision_fallback", True))
+    if not names:
+        return Outcome("skipped", "No recording yet; run in explore/auto mode first."), "replay", "replay"
 
-    def get_client() -> LLMClient | LLMRouter:
-        nonlocal client
-        client = client or deps.client_factory(project.llm or {})
-        return client
+    def get_client(role: str) -> LLMClient:
+        clients.setdefault("router", deps.client_factory(project.llm or {}))
+        return resolve(clients["router"], role)
 
-    def do_explore() -> Outcome:
+    folder = f"case_{case.id}" + (f"_row{row_no}" if row_no else "")  # data rows keep their own evidence
+    shot_dir = config.data_dir() / "runs" / str(run.id) / folder
+    rel = f"runs/{run.id}/{folder}"
+    outcome, used = Outcome("error", "nothing ran", failure_type="test_issue"), names[0]
+    for attempt, name in enumerate(names):
+        used = name
         page.reset()
-        try:
-            return explore(page, resolve(get_client(), "agent"), _case_dict(case), base_url=base, credentials=creds,
-                           recorder=StepRecorder(shot_dir, rel))
-        except LLMError as exc:  # misconfigured provider/model/key
-            return Outcome("error", f"LLM error: {exc}", failure_type="test_issue")
-
-    wants_replay = run.mode == "replay" or (run.mode == "auto" and case.recording)
-    if not wants_replay:
-        return do_explore(), "explore"
-    if not case.recording:
-        return Outcome("skipped", "No recording yet; run in explore/auto mode first."), "replay"
-
-    page.reset()
-    outcome = replay(page, case.recording, base_url=base, credentials=creds,
-                     recorder=StepRecorder(shot_dir, rel))
-    # Only heal automation breakage. A failed assertion is a real product bug: never "heal" it away.
-    if outcome.status == "failed" and outcome.failure_type == "test_issue" and heal and run.mode == "auto":
-        healed = do_explore()  # UI changed? let the AI re-learn the flow
-        healed.message = f"Replay broke ({outcome.message}); AI re-explored: {healed.message}"
-        return healed, "heal"
-    return outcome, "replay"
+        ctx = CaseContext(page=page, case=case_info, base_url=target_url, credentials=creds, data=row,
+                          recording=case.recording, get_client=get_client,
+                          new_recorder=lambda: StepRecorder(shot_dir, rel))
+        outcome = APPROACHES[name].run(ctx)
+        if outcome.status == "passed" or outcome.failure_type != "test_issue":
+            if attempt and outcome.status == "passed" and names[0] in ("replay", "keyword"):
+                outcome.message = f"{names[0]} broke; escalated to {name}: {outcome.message}"
+            break
+        if attempt + 1 < len(names):  # escalate; remember why
+            outcome.message = f"{name}: {outcome.message}"
+    mode = "heal" if names.index(used) > 0 and names[0] in ("replay", "keyword") else MODE_OF[used]
+    return outcome, used, mode
 
 
 def execute_run(run_id: int, deps: RunnerDeps | None = None, *, headless: bool = True,
@@ -114,28 +120,33 @@ def execute_run(run_id: int, deps: RunnerDeps | None = None, *, headless: bool =
         target_url = base_url or project.base_url
         cases = [c for c in project.cases if c.enabled and (not case_ids or c.id in case_ids)]
         s.commit()
-        page = None
+        page, clients = None, {}
         try:
             page = deps.page_factory()
             for case in cases:
-                started = dt.datetime.now()
-                try:
-                    outcome, mode = _run_case(page, case, project, run, deps, heal, target_url)
-                except Exception as exc:  # one broken case must not stop the run
-                    outcome = Outcome("error", f"{type(exc).__name__}: {exc}", failure_type="test_issue")
-                    mode = "explore"
-                if outcome.status == "passed" and outcome.recording:
-                    case.recording = outcome.recording
-                s.add(Result(
-                    run_id=run.id, case_id=case.id, status=outcome.status, mode=mode,
-                    duration=(dt.datetime.now() - started).total_seconds(),
-                    message=outcome.message, failure_type=outcome.failure_type,
-                    defect=build_defect(_case_dict(case), outcome, target_url),
-                    steps=[log.to_dict() for log in outcome.logs],
-                ))
-                sync_test_defect(s, project.id, case.id, outcome.status,
-                                 build_defect(_case_dict(case), outcome, target_url))
-                s.commit()  # dashboard shows progress live
+                for row_no, row in enumerate(case.data_sets or [{}]):
+                    label = json.dumps(row, ensure_ascii=False) if row else ""
+                    started = dt.datetime.now()
+                    try:
+                        outcome, used, mode = _run_row(page, case, project, run, deps, heal, target_url,
+                                                       row, clients, row_no)
+                    except Exception as exc:  # one broken case must not stop the run
+                        outcome = Outcome("error", f"{type(exc).__name__}: {exc}", failure_type="test_issue")
+                        used, mode = "", "explore"
+                    if outcome.status == "passed" and outcome.recording and used in SAVES_RECORDING:
+                        case.recording = outcome.recording
+                    report = build_defect(_case_dict(case), outcome, target_url)
+                    if report and label:
+                        report["title"] = f"{report['title']} [data: {label}]"[:300]
+                        report["dataset"] = label
+                    s.add(Result(
+                        run_id=run.id, case_id=case.id, status=outcome.status, mode=mode, approach=used,
+                        dataset=label[:300], duration=(dt.datetime.now() - started).total_seconds(),
+                        message=outcome.message, failure_type=outcome.failure_type, defect=report,
+                        steps=[log.to_dict() for log in outcome.logs],
+                    ))
+                    sync_test_defect(s, project.id, case.id, outcome.status, report, variant=label)
+                    s.commit()  # dashboard shows progress live
             run.status = "done"
         except Exception as exc:
             run.status, run.error = "error", f"{type(exc).__name__}: {exc}"

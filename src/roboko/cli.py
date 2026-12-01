@@ -145,6 +145,51 @@ def signoff_cmd(project: str, uat_approve: str = typer.Option("", help="name of 
         raise typer.Exit(1)
 
 
+@app.command()
+def discover(project: str, max_pages: int = 15, headed: bool = False):
+    """Model-based: crawl the site, store its page graph, generate keyword path-coverage tests."""
+    from .model import discover as run_discover
+    from .runner import default_page_factory
+
+    with session_scope() as s:
+        pid = _pid(s, project)
+    page = default_page_factory(not headed)
+    try:
+        with session_scope() as s:
+            typer.echo(run_discover(s, pid, page, max_pages=max_pages))
+    finally:
+        page.close()
+
+
+@app.command("import-feature")
+def import_feature(project: str, path: Path):
+    """Import a Gherkin .feature file as test cases (Scenario Outline -> data-driven)."""
+    with session_scope() as s:
+        for case in services.import_gherkin(s, _pid(s, project), path.read_text(encoding="utf-8")):
+            typer.echo(f"+ [{case.approach}] {case.title} ({len(case.data_sets)} data rows)")
+
+
+@app.command("export-feature")
+def export_feature(project: str, out: Path = Path("features.feature")):
+    """Export the project's test cases as Gherkin."""
+    from .bdd import to_gherkin
+
+    with session_scope() as s:
+        cases = s.get(Project, _pid(s, project)).cases
+        out.write_text("\n".join(to_gherkin(services.case_dict(c)) for c in cases), encoding="utf-8")
+        typer.echo(f"Wrote {len(cases)} scenario(s) to {out}")
+
+
+@app.command()
+def strategy(project: str):
+    """Show which approach ladder each case uses (and the AI's reason for choosing it)."""
+    from .strategy import explain
+
+    with session_scope() as s:
+        for c in s.get(Project, _pid(s, project)).cases:
+            typer.echo(f"{c.title[:50]:50} {explain(services.case_dict(c), c.recording is not None)}")
+
+
 @app.command("set-llm")
 def set_llm(project: str, provider: str = "", model: str = "", generate: str = "",
             agent: str = "", analyze: str = "", base_url: str = ""):

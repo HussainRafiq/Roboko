@@ -5,6 +5,7 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 
+from .auto import ROLES
 from .base import LLMClient
 
 
@@ -27,7 +28,7 @@ class FixedRouter(LLMRouter):
         return self.client
 
     def describe(self):
-        return {r: getattr(self.client, "model", "custom") for r in ("generate", "agent", "analyze")}
+        return {r: getattr(self.client, "model", "custom") for r in ROLES}
 
 
 class RoleRouter(LLMRouter):
@@ -59,7 +60,7 @@ class RoleRouter(LLMRouter):
         return self._clients[model]
 
     def describe(self):
-        return {r: self.model_for(r) for r in ("generate", "agent", "analyze")}
+        return {r: self.model_for(r) for r in ROLES}
 
 
 def resolve(client_or_router: LLMClient | LLMRouter, role: str) -> LLMClient:

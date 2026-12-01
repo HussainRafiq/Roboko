@@ -53,6 +53,31 @@ Per-project or global; keys are read from environment variables, not stored in t
 
 Use a model that follows JSON instructions reliably; the agent needs one JSON action per step.
 
+## Every testing approach, and the AI decides which one
+
+Roboko supports the main ways of finding and driving elements as plug-in approaches, and picks one per test case.
+
+| Approach | How Roboko does it |
+|---|---|
+| Accessibility-tree / role based | Elements are found by role and accessible name (button "Login", textbox "Email"), falling back to test id, id, attributes, text |
+| Record and playback | The AI's first successful run is recorded; later runs replay it with no AI |
+| Keyword-driven | Readable scripts (`Click button "Login"`) run deterministically; see `roboko/keywords.py` |
+| Data-driven | `data_sets` rows run through the same flow; use `{{key}}` placeholders. Explore once, replay the other rows |
+| Behaviour-driven (BDD) | `roboko import-feature` / `export-feature`; Scenario Outline + Examples become data rows; keyword-shaped scenarios need no AI |
+| Model-based | `roboko discover` crawls the site into a page graph and generates path-coverage tests (state and transition coverage) |
+| Self-healing | Broken locators are repaired locally by role and name similarity first (free); only then the AI re-learns the flow. Failed assertions are never healed: they are bugs |
+| Natural-language / agentic | AI agent reads the page and decides each step |
+| Vision | The agent also gets a screenshot; works for canvas or unlabelled widgets |
+| API / network level | `approach: api` cases call the backend directly with status, JSON assertions and request chaining (`{{token}}`) |
+| Coordinate based | Only as a last resort inside vision mode, flagged fragile in the recording |
+
+**Who decides, and when**
+1. *Design time:* the generator tags each case `ui` or `api` with a written reason, and uses data sets instead of near-duplicate cases. Imported BDD/keyword cases are `keyword` when every step is a known keyword. See `roboko strategy <project>`.
+2. *Run time:* an escalation ladder, cheapest first: `replay (with local self-heal)` then `agent_dom` then `agent_vision`. It escalates only when the cheaper approach could not proceed (a test issue), never when the product itself failed.
+3. *Your control:* set a case's `approach`, edit `plan.approaches.vision_fallback`, or use `--mode explore|replay`.
+
+Visual regression (screenshot diffs) is on the roadmap.
+
 ## The web SQA process, automated
 
 Roboko follows the standard web testing lifecycle. Web only for now; other test kinds are planned.

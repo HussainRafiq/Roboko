@@ -3,6 +3,8 @@ a Playwright (or any other) backend by implementing this interface."""
 
 from __future__ import annotations
 
+import os
+import tempfile
 from abc import ABC, abstractmethod
 
 
@@ -15,7 +17,7 @@ class AssertionFailed(StepError):
 
 
 class Page(ABC):
-    """Target = {"idx": int | None, "locators": [{"by": "css"|"xpath", "value": str}]}."""
+    """Target = {"idx": int | None, "locators": [{"by": "css"|"xpath"|"role", ...}]}."""
 
     @abstractmethod
     def reset(self) -> None: ...
@@ -25,7 +27,7 @@ class Page(ABC):
 
     @abstractmethod
     def snapshot(self) -> dict:
-        """{"url","title","text","elements":[{i,tag,type,text,name,id,placeholder,aria,testid,href}]}"""
+        """{"url","title","text","elements":[{i,tag,type,role,label,text,name,id,placeholder,aria,testid,href}]}"""
 
     @abstractmethod
     def click(self, target: dict) -> None: ...
@@ -50,6 +52,22 @@ class Page(ABC):
 
     @abstractmethod
     def close(self) -> None: ...
+
+    # ---- optional capabilities (defaults keep minimal backends working)
+    def click_at(self, x: int, y: int) -> None:
+        """Coordinate click: a last resort for canvas/unlabelled UIs. Fragile by nature."""
+        raise StepError("This browser backend does not support coordinate clicks.")
+
+    def screenshot_png(self) -> bytes:
+        """PNG bytes of the viewport (used by the vision approach)."""
+        fd, path = tempfile.mkstemp(suffix=".png")
+        os.close(fd)
+        try:
+            self.screenshot(path)
+            with open(path, "rb") as fh:
+                return fh.read()
+        finally:
+            os.remove(path)
 
 
 class BrowserInspector(ABC):

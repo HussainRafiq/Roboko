@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+
 from .base import LLMClient, LLMError
 from .http import post_json
 
@@ -20,7 +22,15 @@ class AnthropicClient(LLMClient):
             "Content-Type": "application/json",
         }
 
-    def complete(self, system, user, *, json_mode=False, temperature=0.2, max_tokens=4096):
+    @staticmethod
+    def _content(user: str, images):
+        if not images:
+            return user
+        blocks = [{"type": "image", "source": {"type": "base64", "media_type": "image/png",
+                                                "data": base64.b64encode(png).decode()}} for png in images]
+        return blocks + [{"type": "text", "text": user}]
+
+    def complete(self, system, user, *, json_mode=False, temperature=0.2, max_tokens=4096, images=None):
         if json_mode:
             system += "\n\nReply with a single valid JSON value and nothing else."
         payload = {
@@ -28,7 +38,7 @@ class AnthropicClient(LLMClient):
             "system": system,
             "max_tokens": max_tokens,
             "temperature": temperature,
-            "messages": [{"role": "user", "content": user}],
+            "messages": [{"role": "user", "content": self._content(user, images)}],
         }
         data = post_json(self.url, self.headers, payload)
         try:

@@ -25,7 +25,9 @@ def case_dict(c: Case) -> dict:
     return {"id": c.id, "project_id": c.project_id, "title": c.title, "description": c.description,
             "steps": c.steps, "expected": c.expected, "priority": c.priority, "test_type": c.test_type,
             "requirement_ref": c.requirement_ref, "preconditions": c.preconditions,
-            "test_data": c.test_data, "source": c.source,
+            "test_data": c.test_data, "approach": c.approach,
+            "approach_reason": c.approach_reason, "data_sets": c.data_sets, "api_spec": c.api_spec,
+            "keywords": c.keywords, "source": c.source,
             "enabled": c.enabled, "recorded": c.recording is not None}
 
 
@@ -85,7 +87,8 @@ def generate_for_project(s: Session, project_id: int, *, max_cases: int = 20,
         case = Case(project_id=p.id, title=g.title, description=g.description, steps=g.steps,
                     expected=g.expected, priority=g.priority, test_type=g.test_type,
                     requirement_ref=g.requirement_ref, preconditions=g.preconditions,
-                    test_data=g.test_data, source="ai")
+                    test_data=g.test_data, approach=g.approach, approach_reason=g.approach_reason,
+                    api_spec=g.api_spec, data_sets=g.data_sets, source="ai")
         s.add(case)
         created.append(case)
     s.flush()
@@ -117,3 +120,24 @@ def defect_dict(d) -> dict:
     return {"id": d.id, "source": d.source, "category": d.category, "title": d.title,
             "severity": d.severity, "status": d.status, "reopen_count": d.reopen_count,
             "report": d.report, "created_at": d.created_at, "closed_at": d.closed_at}
+
+
+def import_gherkin(s: Session, project_id: int, text: str) -> list[Case]:
+    """Create cases from a .feature file. Fully keyword-shaped scenarios run with no AI."""
+    from .bdd import from_gherkin
+
+    p = get_project(s, project_id)
+    existing = {c.title.lower() for c in p.cases}
+    created = []
+    for item in from_gherkin(text):
+        if item["title"].lower() in existing:
+            continue
+        runnable = bool(item["keywords"])
+        case = Case(project_id=p.id, source="bdd", approach="keyword" if runnable else "ui",
+                    approach_reason=("Every step is a known keyword: runs deterministically, no AI."
+                                     if runnable else "Plain-English steps: the AI agent executes them."),
+                    test_type="functional", **item)
+        s.add(case)
+        created.append(case)
+    s.flush()
+    return created

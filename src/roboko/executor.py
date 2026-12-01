@@ -9,7 +9,7 @@ from urllib.parse import urljoin
 from .browser import AssertionFailed, Page, StepError
 
 _PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}")
-ASSERT_WAIT = 5.0
+ASSERT_WAIT = 10.0
 
 
 def substitute(text: str, credentials: dict) -> str:
@@ -36,6 +36,8 @@ def execute(page: Page, step: dict, *, base_url: str, credentials: dict, idx: in
         page.goto(urljoin(base_url, step.get("url", "")))
     elif action == "click":
         page.click(target)
+    elif action == "click_xy":  # vision last resort: fragile, flagged in the recording
+        page.click_at(int(step["x"]), int(step["y"]))
     elif action == "type":
         page.type_text(target, text)
     elif action == "select":
@@ -47,7 +49,12 @@ def execute(page: Page, step: dict, *, base_url: str, credentials: dict, idx: in
     elif action == "assert_text":
         needle = text.lower()
         if not _poll(lambda: needle in page.visible_text().lower(), ASSERT_WAIT):
-            raise AssertionFailed(f"Expected text not visible: {text!r}")
+            seen = " ".join(page.visible_text().split())[:160]
+            raise AssertionFailed(f"Expected text not visible: {text!r}. Page shows: {seen!r}")
+    elif action == "assert_title":
+        needle = text.lower()
+        if not _poll(lambda: needle in page.snapshot()["title"].lower(), ASSERT_WAIT):
+            raise AssertionFailed(f"Page title does not contain {text!r}")
     elif action == "assert_url":
         if not _poll(lambda: text in page.current_url(), ASSERT_WAIT):
             raise AssertionFailed(f"URL {page.current_url()!r} does not contain {text!r}")
@@ -61,10 +68,12 @@ def describe(step: dict, element: dict | None = None) -> str:
     label = ""
     if element:
         label = f' [{element.get("tag")}] "{element.get("text") or element.get("name") or element.get("placeholder") or ""}"'
-    if a in ("type", "select", "assert_text", "assert_url"):
+    if a in ("type", "select", "assert_text", "assert_url", "assert_title"):
         return f'{a}{label} "{step.get("text", "")}"'
     if a == "navigate":
         return f'navigate {step.get("url") or "(base url)"}'
+    if a == "click_xy":
+        return f'click at ({step.get("x")}, {step.get("y")}) [coordinate: fragile]'
     if a == "press":
         return f'press {step.get("key")}'
     return f"{a}{label}"
