@@ -1,83 +1,418 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Roboko</title>
 <style>
-:root{--bg:#f7f7f8;--fg:#18181b;--card:#fff;--line:#e4e4e7;--acc:#4f46e5;--ok:#15803d;--bad:#b91c1c;--warn:#a16207}
-@media(prefers-color-scheme:dark){:root{--bg:#18181b;--fg:#f4f4f5;--card:#27272a;--line:#3f3f46;--acc:#818cf8;--ok:#4ade80;--bad:#f87171;--warn:#facc15}}
-*{box-sizing:border-box}body{margin:0;font:14px system-ui;background:var(--bg);color:var(--fg)}
-header{padding:12px 20px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:center}
-main{display:grid;grid-template-columns:260px 1fr;gap:16px;padding:16px;max-width:1200px;margin:auto}
-@media(max-width:800px){main{grid-template-columns:1fr}}
-.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px;margin-bottom:14px}
-input,select,textarea,button{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);width:100%;margin:3px 0}
-button{width:auto;cursor:pointer;background:var(--acc);color:#fff;border:0}button.sec{background:transparent;color:var(--fg);border:1px solid var(--line)}
-li.p{list-style:none;padding:6px;border-radius:6px;cursor:pointer}li.p.on{background:var(--line)}ul{padding:0;margin:0}
-table{width:100%;border-collapse:collapse}td,th{padding:5px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
-.passed{color:var(--ok)}.failed,.error{color:var(--bad)}.skipped{color:var(--warn)}.row{display:flex;gap:8px;flex-wrap:wrap}
-.muted{color:#71717a}.stat{font-size:22px;font-weight:600}
-</style></head><body>
-<header><b>✈ Roboko</b><span class="muted">AI web testing · record once, replay forever</span></header>
-<main>
-<aside><div class="card"><b>Projects</b><ul id="projects"></ul></div>
-<div class="card"><b>New project</b>
-<input id="n_name" placeholder="Name"><input id="n_url" placeholder="https://app.example.com">
-<input id="n_user" placeholder="Test username"><input id="n_pass" type="password" placeholder="Test password">
-<select id="n_prov"></select><input id="n_model" placeholder="LLM model id">
-<input id="n_base" placeholder="LLM base URL (optional)"><button onclick="createProject()">Create</button></div></aside>
-<section id="detail"><div class="card muted">Select or create a project.</div></section>
-</main>
+:root{--bg:#f6f7f9;--panel:#fff;--fg:#17181c;--mut:#6b7280;--line:#e3e5ea;--acc:#4f46e5;--acc-fg:#fff;--ok:#15803d;--bad:#b91c1c;--warn:#a16207;--info:#0369a1;--soft:#f0f1f5;--sh:0 1px 2px rgba(0,0,0,.05)}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1115;--panel:#191c22;--fg:#eceef3;--mut:#9aa1ae;--line:#2b303a;--acc:#8b93ff;--acc-fg:#10121a;--ok:#4ade80;--bad:#f87171;--warn:#fbbf24;--info:#38bdf8;--soft:#232733;--sh:none}}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif;background:var(--bg);color:var(--fg)}
+header{display:flex;align-items:center;gap:12px;padding:10px 18px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+header b{font-size:16px}.mut{color:var(--mut)}.sm{font-size:12px}
+.shell{display:grid;grid-template-columns:250px minmax(0,1fr);gap:16px;padding:16px;max-width:1500px;margin:auto}
+@media(max-width:900px){.shell{grid-template-columns:1fr}}
+aside .card{padding:10px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px;box-shadow:var(--sh)}
+.card h3{margin:0 0 10px;font-size:14px}
+.proj{display:flex;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:8px;cursor:pointer;color:inherit;text-decoration:none}
+.proj:hover{background:var(--soft)}.proj.on{background:var(--soft);font-weight:600}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin-bottom:14px;overflow-x:auto}
+.tabs a{padding:8px 13px;color:var(--mut);text-decoration:none;border-bottom:2px solid transparent;white-space:nowrap}
+.tabs a.on{color:var(--fg);border-color:var(--acc);font-weight:600}
+button,.btn{font:inherit;padding:6px 12px;border-radius:7px;border:1px solid var(--line);background:var(--panel);color:var(--fg);cursor:pointer}
+button.pri{background:var(--acc);color:var(--acc-fg);border-color:var(--acc)}button.dng{color:var(--bad)}
+button:disabled{opacity:.5;cursor:wait}button.sm{padding:3px 8px;font-size:12px}
+input,select,textarea{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--fg);width:100%}
+textarea{min-height:72px;font-family:ui-monospace,Consolas,monospace;font-size:12.5px}
+label{display:block;font-size:12px;color:var(--mut);margin:8px 0 3px}
+label.chk{display:inline-flex;gap:5px;align-items:center;color:var(--fg);font-size:13px;margin:4px 12px 4px 0}label.chk input{width:auto}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}.row>*{flex:0 0 auto}.row>.grow{flex:1 1 160px}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+.grid2{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(320px,1fr))}
+.kpi{padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.kpi b{display:block;font-size:24px}.kpi span{color:var(--mut);font-size:12px}
+table{width:100%;border-collapse:collapse}th{font-size:12px;color:var(--mut);text-align:left;font-weight:600}
+td,th{padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}tr.click{cursor:pointer}tr.click:hover{background:var(--soft)}
+.badge{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;font-weight:600;background:var(--soft)}
+.passed,.done,.closed,.GO,.ok{color:var(--ok)}.failed,.error,.open,.reopened,.NO-GO,.critical,.major,.bad{color:var(--bad)}
+.running,.queued{color:var(--info)}.skipped,.minor,.warn{color:var(--warn)}.trivial{color:var(--mut)}
+.pill{background:var(--soft);padding:1px 7px;border-radius:6px;font-size:12px}
+pre{background:var(--soft);padding:10px;border-radius:8px;overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:12.5px;margin:6px 0}
+.modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-start;justify-content:center;padding:4vh 12px;z-index:20;overflow:auto}
+.modal{background:var(--panel);border-radius:12px;max-width:760px;width:100%;padding:18px;border:1px solid var(--line)}
+.modal h2{margin:0 0 6px;font-size:17px}
+.drawer-bg{position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:15}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:min(720px,100%);background:var(--panel);border-left:1px solid var(--line);padding:18px;overflow:auto;z-index:16}
+#toasts{position:fixed;bottom:14px;right:14px;display:flex;flex-direction:column;gap:8px;z-index:40}
+.toast{background:var(--fg);color:var(--bg);padding:9px 14px;border-radius:8px;max-width:420px}.toast.err{background:var(--bad);color:#fff}
+.bars{display:flex;align-items:flex-end;gap:4px;height:90px}.bars div{flex:1;background:var(--acc);border-radius:3px 3px 0 0;min-height:2px;opacity:.85}
+.bar-lbl{display:flex;gap:4px}.bar-lbl span{flex:1;text-align:center;font-size:10px;color:var(--mut)}
+.steps{margin:6px 0;padding-left:0;list-style:none}.steps li{padding:4px 0;border-bottom:1px dashed var(--line)}
+.thumb{max-width:260px;border:1px solid var(--line);border-radius:6px;display:block;margin-top:4px;cursor:zoom-in}
+.empty{padding:26px;text-align:center;color:var(--mut)}
+.spin{display:inline-block;width:12px;height:12px;border:2px solid var(--line);border-top-color:var(--acc);border-radius:50%;animation:s 1s linear infinite;vertical-align:-2px}@keyframes s{to{transform:rotate(360deg)}}
+.meter{height:8px;background:var(--soft);border-radius:99px;overflow:hidden;min-width:70px}.meter i{display:block;height:100%;background:var(--ok)}
+</style>
+</head>
+<body>
+<header><b>🤖 Roboko</b><span class="mut">AI web testing · plan, test, audit, sign off</span><span class="grow" style="flex:1"></span><span id="hdr-llm" class="mut sm"></span></header>
+<div class="shell"><aside id="side"></aside><main id="main"></main></div>
+<div id="layer"></div><div id="toasts"></div>
+
 <script>
-const $=id=>document.getElementById(id);let cur=null,timer=null;
-const api=async(p,o={})=>{const r=await fetch('/api'+p,o);if(!r.ok){alert((await r.json()).detail||r.statusText);throw 0}return r.status==204?null:r.json()};
-const j=(m,b)=>({method:m,headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
-const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-async function init(){const pr=await api('/providers');$('n_prov').innerHTML=pr.map(p=>`<option>${p}</option>`).join('');load()}
-async function load(){const ps=await api('/projects');$('projects').innerHTML=ps.map(p=>`<li class="p ${cur==p.id?'on':''}" onclick="sel(${p.id})">${esc(p.name)} <span class="muted">${p.cases} cases</span></li>`).join('');if(cur)detail()}
-async function createProject(){const llm={provider:$('n_prov').value};if($('n_model').value)llm.model=$('n_model').value;if($('n_base').value)llm.base_url=$('n_base').value;
-const credentials={};if($('n_user').value)credentials.username=$('n_user').value;if($('n_pass').value)credentials.password=$('n_pass').value;
-const p=await api('/projects',j('POST',{name:$('n_name').value,base_url:$('n_url').value,credentials,llm}));cur=p.id;load()}
-function sel(id){cur=id;load()}
-async function detail(){const provs=await api('/providers');const mdl=await fetch(`/api/projects/${cur}/models`).then(r=>r.json()).then(d=>d.detail?{error:d.detail}:d).catch(()=>({error:'unavailable'}));
-const [dfx,so]=await Promise.all([api(`/projects/${cur}/defects`),api(`/projects/${cur}/signoff`)]);
-const [p,cases,docs,runs,an]=await Promise.all([api('/projects/'+cur),api(`/projects/${cur}/cases`),api(`/projects/${cur}/documents`),api(`/projects/${cur}/runs`),api(`/projects/${cur}/analytics`)]);
-$('detail').innerHTML=`
-<div class="card"><h3>${esc(p.name)} <span class="muted">${esc(p.base_url)}</span></h3>
-<div class="row"><div><div class="stat">${an.pass_rate}%</div>pass rate</div><div><div class="stat">${an.total_cases}</div>cases</div>
-<div><div class="stat">${an.recorded_cases}</div>recorded</div><div><div class="stat">${an.total_runs}</div>runs</div></div>
-${an.flaky_cases.length?`<p class="skipped">Flaky: ${an.flaky_cases.map(esc).join(', ')}</p>`:''}
-<button class="sec" onclick="aiSummary()">AI analysis</button> <span id="ai" class="muted"></span></div>
-<div class="card"><b>AI model</b> <span class="muted">per project · "auto" picks the best fit for each step</span>
-<div class="row"><select id="l_prov">${provs.map(x=>`<option ${x==(p.llm.provider||'')?'selected':''}>${x}</option>`).join('')}</select>
-<input id="l_model" style="flex:1" placeholder="model id or auto" value="${esc(p.llm.model||'')}"></div>
-<div class="row"><input id="l_gen" style="flex:1" placeholder="generate: model/auto (optional)" value="${esc((p.llm.models||{}).generate||'')}">
-<input id="l_agent" style="flex:1" placeholder="agent: model/auto" value="${esc((p.llm.models||{}).agent||'')}">
-<input id="l_an" style="flex:1" placeholder="analyze: model/auto" value="${esc((p.llm.models||{}).analyze||'')}"></div>
-<button onclick="saveLlm()">Save</button> <span class="muted">Using → ${mdl.error?esc(mdl.error):Object.entries(mdl).map(([k,v])=>k+': '+esc(v)).join(' · ')}</span></div>
-<div class="card"><b>Use-case documents</b> <span class="muted">(pdf, xlsx, docx, csv, md, txt)</span>
-<ul>${docs.map(d=>`<li>${esc(d.filename)} <span class="muted">${d.chars} chars</span></li>`).join('')}</ul>
-<input type="file" id="file" onchange="upload()"><button onclick="generate()">Generate test cases with AI</button></div>
-<div class="card"><b>Test cases</b><table><tr><th>Title</th><th>Approach</th><th>Type</th><th>Req</th><th>Priority</th><th>Recorded</th><th>Pass rate</th><th></th></tr>
-${cases.map(c=>{const s=an.cases.find(x=>x.case_id==c.id);return `<tr><td>${esc(c.title)}<div class="muted">${c.steps.map(esc).join(' → ')}</div></td><td title="${esc(c.approach_reason)}">${esc(c.approach)}${c.data_sets.length?' ×'+c.data_sets.length:''}</td><td>${esc(c.test_type)}</td><td>${esc(c.requirement_ref)}</td><td>${esc(c.priority)}</td><td>${c.recorded?'✓':'–'}</td><td>${s?s.pass_rate+'%':'–'}</td><td><button class="sec" onclick="del(${c.id})">✕</button></td></tr>`}).join('')}</table>
-<div class="row" style="margin-top:8px"><select id="mode" style="width:auto"><option>auto</option><option>explore</option><option>replay</option></select>
-<button onclick="run()">▶ Run tests</button></div></div>
-<div class="card"><b>Release sign-off</b> <span class="${so.decision=='GO'?'passed':'failed'}"><b>${so.decision}</b></span>
-<table>${so.criteria.map(c=>`<tr><td class="${c.ok?'passed':'failed'}">${c.ok?'✓':'✗'}</td><td>${esc(c.name)}</td><td>${esc(c.actual)}</td><td class="muted">${esc(c.target)}</td></tr>`).join('')}</table>
-<div class="row"><input id="uat" style="flex:1" placeholder="UAT approver (client / business user)"><button class="sec" onclick="signoff()">Record decision</button></div></div>
-<div class="card"><b>Defects</b> <span class="muted">${dfx.filter(d=>d.status!='closed').length} open · auto-retested on every run</span>
-<div class="row" style="margin:6px 0"><button class="sec" onclick="audit()">Run audits (a11y · perf · security · UI · responsive)</button>
-<select id="brw" style="width:auto"><option>chrome</option><option>firefox</option><option>edge</option></select></div>
-<table>${dfx.slice(0,25).map(d=>`<tr><td class="${d.status=='closed'?'passed':'failed'}">${d.status}${d.reopen_count?' ×'+d.reopen_count:''}</td><td>${esc(d.severity)}</td><td>${esc(d.category)}</td><td>${esc(d.title)}</td></tr>`).join('')}</table></div>
-<div class="card"><b>Runs</b><table>${runs.map(r=>`<tr><td><a href="/api/runs/${r.id}/report" target="_blank">#${r.id}</a></td><td class="${r.status=='done'?'passed':''}">${r.status}</td><td>${r.mode}</td><td>${r.passed}/${r.total}</td></tr>`).join('')}</table></div>`;
-clearTimeout(timer);if(runs.some(r=>r.status=='running'||r.status=='queued'))timer=setTimeout(load,3000)}
-async function saveLlm(){const models={};for(const [k,id] of [['generate','l_gen'],['agent','l_agent'],['analyze','l_an']])if($(id).value)models[k]=$(id).value;
-const llm={provider:$('l_prov').value,model:$('l_model').value};if(Object.keys(models).length)llm.models=models;
-await api('/projects/'+cur,j('PUT',{llm}));detail()}
-async function upload(){const f=$('file').files[0];if(!f)return;const fd=new FormData();fd.append('file',f);await api(`/projects/${cur}/documents`,{method:'POST',body:fd});detail()}
-async function generate(){$('detail').style.opacity=.5;try{await api(`/projects/${cur}/generate`,j('POST',{max_cases:20}))}finally{$('detail').style.opacity=1;detail()}}
-async function run(){await api(`/projects/${cur}/runs`,j('POST',{mode:$('mode').value,browser:$('brw').value}));detail()}
-async function audit(){await api(`/projects/${cur}/audit`,j('POST',{browser:$('brw').value}));alert('Audit started; refresh in a minute.')}
-async function signoff(){await api(`/projects/${cur}/signoff`,j('POST',{uat_approved_by:$('uat').value}));detail()}
-async function del(id){await api('/cases/'+id,{method:'DELETE'});detail()}
-async function aiSummary(){$('ai').textContent='thinking…';$('ai').textContent=(await api(`/projects/${cur}/analytics/ai`,{method:'POST'})).summary}
-init();
-</script></body></html>
+/* ---------- tiny toolkit: auto-escaping templates, api, router ---------- */
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+class Raw { constructor(s) { this.s = s } }
+const raw = s => new Raw(s);
+const flat = v => v instanceof Raw ? v.s : Array.isArray(v) ? v.map(flat).join('') : esc(v);
+const h = (str, ...vals) => new Raw(str.reduce((a, s, i) => a + s + (i < vals.length ? flat(vals[i]) : ''), ''));
+const put = (sel, html) => { const el = $(sel); if (el) el.innerHTML = flat(html); };
+const lines = t => t.split('\n').map(x => x.trim()).filter(Boolean);
+const date = d => d ? new Date(d + (String(d).endsWith('Z') ? '' : 'Z')).toLocaleString() : '–';
+const badge = s => h`<span class="badge ${s}">${s}</span>`;
+const meter = p => h`<div class="meter" title="${p}%"><i style="width:${p}%"></i></div>`;
+
+function toast(msg, kind = '') {
+  const t = document.createElement('div'); t.className = 'toast ' + kind; t.textContent = msg;
+  $('#toasts').appendChild(t); setTimeout(() => t.remove(), kind ? 7000 : 3000);
+}
+async function api(path, o = {}) {
+  const opt = { ...o };
+  if (opt.json !== undefined) { opt.method = opt.method || 'POST'; opt.headers = { 'Content-Type': 'application/json' }; opt.body = JSON.stringify(opt.json); delete opt.json; }
+  const r = await fetch('/api' + path, opt);
+  if (!r.ok) {
+    let m = r.statusText; try { m = (await r.json()).detail || m } catch {}
+    if (typeof m !== 'string') m = JSON.stringify(m);
+    toast(m, 'err'); throw new Error(m);
+  }
+  if (r.status === 204) return null;
+  return (r.headers.get('content-type') || '').includes('json') ? r.json() : r.text();
+}
+async function busy(btn, fn) {  // disable a button + show spinner while a slow call runs
+  const old = btn.innerHTML; btn.disabled = true; btn.innerHTML = '<span class="spin"></span> ' + old;
+  try { return await fn() } finally { btn.disabled = false; btn.innerHTML = old }
+}
+function modal(title, body, onSave, saveLabel = 'Save') {
+  $('#layer').innerHTML = flat(h`<div class="modal-bg" onclick="if(event.target===this)closeLayer()"><div class="modal"><h2>${title}</h2>${body}
+    <div class="row" style="margin-top:14px;justify-content:flex-end"><button onclick="closeLayer()">Cancel</button>${onSave ? h`<button class="pri" id="m-save">${saveLabel}</button>` : ''}</div></div></div>`);
+  if (onSave) $('#m-save').onclick = e => busy(e.target, async () => { if (await onSave() !== false) closeLayer() });
+}
+function drawer(title, body) {
+  $('#layer').innerHTML = flat(h`<div class="drawer-bg" onclick="closeLayer()"></div><div class="drawer"><div class="row"><h2 style="margin:0;flex:1">${title}</h2><button onclick="closeLayer()">✕</button></div>${body}</div>`);
+}
+const closeLayer = () => { $('#layer').innerHTML = ''; S.drawerPoll = null };
+const lightbox = src => { $('#layer').insertAdjacentHTML('beforeend', flat(h`<div class="modal-bg" style="z-index:30" onclick="this.remove()"><img src="${src}" style="max-width:96vw;max-height:92vh;margin:auto;border-radius:8px"></div>`)) };
+
+const S = { projects: [], pid: null, tab: 'overview', timer: null, drawerPoll: null, caseFilter: { q: '', type: '', priority: '', approach: '' }, selected: new Set() };
+const TABS = [['overview', 'Overview'], ['plan', 'Requirements & plan'], ['cases', 'Test cases'], ['runs', 'Runs'], ['defects', 'Defects'], ['quality', 'Audits'], ['signoff', 'Sign-off'], ['settings', 'Settings']];
+
+function parseHash() { const m = location.hash.match(/^#\/p\/(\d+)(?:\/(\w+))?/); S.pid = m ? +m[1] : null; S.tab = (m && m[2]) || 'overview' }
+window.addEventListener('hashchange', () => { closeLayer(); render() });
+
+async function loadProjects() { S.projects = await api('/projects') }
+async function render() {
+  parseHash(); clearInterval(S.timer); S.timer = null;
+  await loadProjects();
+  put('#side', h`<div class="card"><div class="row" style="justify-content:space-between;margin-bottom:6px"><b>Projects</b><button class="sm pri" onclick="newProject()">+ New</button></div>
+    ${S.projects.length ? S.projects.map(p => h`<a class="proj ${p.id === S.pid ? 'on' : ''}" href="#/p/${p.id}"><span>${p.name}</span><span class="mut sm">${p.cases} cases</span></a>`) : h`<div class="mut sm" style="padding:8px">No projects yet.</div>`}</div>`);
+  const p = S.projects.find(x => x.id === S.pid);
+  if (!p) { put('#main', h`<div class="card empty"><h3>Welcome to Roboko</h3>Create a project (the web app you want to test), upload its requirements, and let the AI plan, test, audit and sign off.<br><br><button class="pri" onclick="newProject()">Create your first project</button></div>`); return }
+  S.p = p;
+  put('#main', h`<div class="row" style="margin-bottom:10px"><div class="grow"><h2 style="margin:0">${p.name}</h2><span class="mut">${p.base_url || 'no URL set'}</span> <span class="mut sm">· ${p.llm.provider || 'default LLM'} ${p.llm.model || ''}</span></div>
+    <button onclick="quickRun()">▶ Run tests</button><button onclick="quickAudit()">🔍 Run audits</button></div>
+    <div class="tabs">${TABS.map(([k, n]) => h`<a class="${k === S.tab ? 'on' : ''}" href="#/p/${p.id}/${k}">${n}</a>`)}</div><div id="tab"><div class="empty"><span class="spin"></span></div></div>`);
+  try { await PAGES[S.tab](p) } catch (e) { console.error(e) }
+}
+const refresh = () => render();
+
+/* ---------- projects ---------- */
+async function newProject() {
+  const provs = await api('/providers');
+  modal('New project', h`<label>Name</label><input id="np-name" placeholder="Shop staging">
+    <label>Application URL</label><input id="np-url" placeholder="https://staging.example.com">
+    <label>Description</label><input id="np-desc">
+    <div class="row"><div class="grow"><label>Test username</label><input id="np-user"></div><div class="grow"><label>Test password</label><input id="np-pass" type="password"></div></div>
+    <div class="row"><div class="grow"><label>LLM provider</label><select id="np-prov">${provs.map(x => h`<option>${x}</option>`)}</select></div>
+    <div class="grow"><label>Model (or "auto")</label><input id="np-model" value="auto"></div></div>
+    <p class="mut sm">API keys are read from environment variables (.env), never stored here.</p>`, async () => {
+    const credentials = {}; if ($('#np-user').value) credentials.username = $('#np-user').value; if ($('#np-pass').value) credentials.password = $('#np-pass').value;
+    const llm = { provider: $('#np-prov').value, model: $('#np-model').value || 'auto' };
+    const p = await api('/projects', { json: { name: $('#np-name').value, base_url: $('#np-url').value, description: $('#np-desc').value, credentials, llm } });
+    await loadProjects(); location.hash = `#/p/${p.id}`;
+  }, 'Create project');
+}
+const quickRun = () => { location.hash = `#/p/${S.pid}/runs` };
+const quickAudit = () => { location.hash = `#/p/${S.pid}/quality` };
+
+/* ---------- overview ---------- */
+async function tabOverview(p) {
+  const [an, runs, defs] = await Promise.all([api(`/projects/${p.id}/analytics`), api(`/projects/${p.id}/runs`), api(`/projects/${p.id}/defects`)]);
+  const open = defs.filter(d => d.status !== 'closed');
+  const trend = an.trend;
+  put('#tab', h`<div class="grid" style="margin-bottom:14px">
+    <div class="kpi"><b>${an.pass_rate}%</b><span>pass rate</span></div><div class="kpi"><b>${an.total_cases}</b><span>test cases (${an.recorded_cases} recorded)</span></div>
+    <div class="kpi"><b>${an.total_runs}</b><span>runs</span></div><div class="kpi"><b class="${open.length ? 'bad' : 'ok'}">${open.length}</b><span>open defects</span></div></div>
+    <div class="grid2"><div class="card"><h3>Release readiness</h3><div id="so"><span class="spin"></span> checking exit criteria…</div><a href="#/p/${p.id}/signoff">Open sign-off →</a></div>
+    <div class="card"><h3>Pass-rate trend</h3>${trend.length ? h`<div class="bars">${trend.map(t => h`<div title="Run #${t.run_id}: ${t.pass_rate}% of ${t.total}" style="height:${Math.max(t.pass_rate, 2)}%"></div>`)}</div>
+      <div class="bar-lbl">${trend.map(t => h`<span>#${t.run_id}</span>`)}</div>` : h`<div class="empty">No runs yet. <a href="#/p/${p.id}/runs">Start one</a>.</div>`}</div></div>
+    <div class="grid2"><div class="card"><h3>Coverage by test type</h3>${Object.keys(an.by_type).length ? Object.entries(an.by_type).map(([k, v]) => h`<span class="pill">${k}: ${v}</span> `) : h`<span class="mut">No cases yet.</span>`}
+      <h3 style="margin-top:14px">Open defects by severity</h3>${open.length ? ['critical', 'major', 'minor', 'trivial'].map(sv => h`<span class="pill ${sv}">${sv}: ${open.filter(d => d.severity === sv).length}</span> `) : h`<span class="ok">None 🎉</span>`}
+      <h3 style="margin-top:14px">Failures by cause</h3>${Object.keys(an.failure_types).length ? Object.entries(an.failure_types).map(([k, v]) => h`<span class="pill">${k.replace('_', ' ')}: ${v}</span> `) : h`<span class="mut">None</span>`}
+      ${an.flaky_cases.length ? h`<h3 style="margin-top:14px">Flaky tests</h3>${an.flaky_cases.map(t => h`<div class="warn">⚠ ${t}</div>`)}` : ''}</div>
+    <div class="card"><h3>AI analysis</h3><div id="ai" class="mut">Get a short health summary and next actions from your project's analyze model.</div><button style="margin-top:8px" onclick="aiSummary(this)">Generate analysis</button></div></div>
+    <div class="card"><h3>Requirement traceability</h3>${an.traceability.length ? h`<table><tr><th>Requirement</th><th>Test cases</th><th>Status</th></tr>${an.traceability.map(t => h`<tr><td>${t.requirement}</td><td>${t.cases.length}: <span class="mut sm">${t.cases.slice(0, 3).join(' · ')}${t.cases.length > 3 ? ' …' : ''}</span></td><td>${badge(t.status === 'not run' ? 'skipped' : t.status)}</td></tr>`)}</table>` : h`<div class="empty">Generate test cases to see requirement coverage.</div>`}</div>`);
+  api(`/projects/${p.id}/signoff`).then(v => put('#so', h`<div style="font-size:22px;font-weight:700" class="${v.decision}">${v.decision}</div><div class="mut sm">${v.criteria.filter(c => c.ok).length}/${v.criteria.length} criteria met · ${v.open_defects} open defects</div>${v.criteria.filter(c => !c.ok).map(c => h`<div class="bad sm">✗ ${c.name}: ${c.actual}</div>`)}`)).catch(() => put('#so', h`<span class="mut">Unavailable</span>`));
+  if (runs.some(r => ['running', 'queued'].includes(r.status))) S.timer = setTimeout(refresh, 4000);
+}
+async function aiSummary(btn) { await busy(btn, async () => put('#ai', h`<div style="white-space:pre-wrap">${(await api(`/projects/${S.pid}/analytics/ai`, { method: 'POST' })).summary}</div>`)) }
+
+/* ---------- requirements & plan ---------- */
+async function tabPlan(p) {
+  const [docs, plan] = await Promise.all([api(`/projects/${p.id}/documents`), api(`/projects/${p.id}/plan`)]);
+  const pl = plan.plan, ec = pl.exit_criteria;
+  put('#tab', h`<div class="grid2"><div class="card"><h3>1 · Requirements & use-case documents</h3><p class="mut sm">PDF, Excel, Word, CSV, Markdown, text, Gherkin.</p>
+      ${docs.length ? h`<table>${docs.map(d => h`<tr><td>📄 ${d.filename}</td><td class="mut">${d.chars} chars</td><td><button class="sm dng" onclick="delDoc(${d.id})">✕</button></td></tr>`)}</table>` : h`<div class="mut">No documents yet.</div>`}
+      <label>Upload files</label><input type="file" id="upl" multiple onchange="upload()">
+      <label>…or paste requirements</label><input id="pt-name" placeholder="name.md" value="requirements.md"><textarea id="pt-text" placeholder="As a user I can sign in with email and password…"></textarea>
+      <button style="margin-top:6px" onclick="pasteDoc()">Add pasted text</button></div>
+    <div class="card"><h3>2 · Let the AI work</h3>
+      <div class="row"><button class="pri" onclick="genPlan(this)">Generate test plan</button><span class="mut sm">scope, pages, risks</span></div><br>
+      <div class="row"><input type="number" id="gen-n" value="20" min="1" max="100" style="width:80px"><button class="pri" onclick="genCases(this)">Generate test cases</button><span class="mut sm">AI picks UI/API and data sets per case</span></div><br>
+      <div class="row"><input type="number" id="dis-n" value="15" min="1" max="60" style="width:80px"><button onclick="discover(this)">Discover site (model-based)</button><span class="mut sm">crawl pages, add path tests</span></div><br>
+      <div class="row"><label class="chk" style="margin:0">Import Gherkin:</label><input type="file" id="feat" accept=".feature,.txt" onchange="importFeature()" style="width:auto"></div></div></div>
+    <div class="card"><h3>3 · Test plan</h3><div class="grid2"><div>
+      <label>In scope (one per line)</label><textarea id="pl-in">${pl.in_scope.join('\n')}</textarea>
+      <label>Out of scope</label><textarea id="pl-out">${pl.out_of_scope.join('\n')}</textarea>
+      <label>Pages to audit (paths, one per line)</label><textarea id="pl-pages">${pl.pages.join('\n')}</textarea>
+      <label>Risks</label><textarea id="pl-risks">${pl.risks.join('\n')}</textarea></div><div>
+      <label>Browsers</label>${['chrome', 'firefox', 'edge'].map(b => h`<label class="chk"><input type="checkbox" name="pl-b" value="${b}" ${pl.browsers.includes(b) ? 'checked' : ''}>${b}</label>`)}
+      <label>Viewports</label>${['desktop', 'tablet', 'mobile'].map(b => h`<label class="chk"><input type="checkbox" name="pl-v" value="${b}" ${pl.viewports.includes(b) ? 'checked' : ''}>${b}</label>`)}
+      <label>Performance targets</label><div class="row"><div class="grow"><span class="sm mut">load ms</span><input id="pf-load" type="number" value="${pl.perf_targets.load_ms}"></div><div class="grow"><span class="sm mut">TTFB ms</span><input id="pf-ttfb" type="number" value="${pl.perf_targets.ttfb_ms}"></div><div class="grow"><span class="sm mut">page KB</span><input id="pf-kb" type="number" value="${pl.perf_targets.page_kb}"></div></div>
+      <label>Exit criteria (release gate)</label><div class="row"><div class="grow"><span class="sm mut">min pass %</span><input id="ec-pass" type="number" value="${ec.min_pass_rate}"></div><div class="grow"><span class="sm mut">min executed %</span><input id="ec-exec" type="number" value="${ec.min_executed_pct}"></div></div>
+      <div class="row"><div class="grow"><span class="sm mut">max open critical</span><input id="ec-crit" type="number" value="${ec.max_open_critical}"></div><div class="grow"><span class="sm mut">max open major</span><input id="ec-maj" type="number" value="${ec.max_open_major}"></div></div>
+      <label class="chk"><input type="checkbox" id="ec-hi" ${ec.all_high_priority_pass ? 'checked' : ''}>all high-priority cases must pass</label>
+      <label class="chk"><input type="checkbox" id="ec-uat" ${ec.require_uat ? 'checked' : ''}>require UAT approval</label>
+      <label>Required audits</label>${['accessibility', 'performance', 'security', 'ui'].map(a => h`<label class="chk"><input type="checkbox" name="ec-aud" value="${a}" ${ec.required_audits.includes(a) ? 'checked' : ''}>${a}</label>`)}
+      <label class="chk"><input type="checkbox" id="ap-vis" ${(pl.approaches || {}).vision_fallback !== false ? 'checked' : ''}>AI may escalate to screenshot (vision) when stuck</label></div></div>
+      <button class="pri" onclick="savePlan()">Save plan</button></div>
+    ${plan.document ? h`<div class="card"><h3>Plan document</h3><pre>${plan.document}</pre></div>` : ''}`);
+}
+const checked = name => [...document.querySelectorAll(`input[name="${name}"]:checked`)].map(x => x.value);
+async function savePlan() {
+  const num = id => +$(id).value;
+  await api(`/projects/${S.pid}/plan`, { method: 'PUT', json: {
+    in_scope: lines($('#pl-in').value), out_of_scope: lines($('#pl-out').value), pages: lines($('#pl-pages').value), risks: lines($('#pl-risks').value),
+    browsers: checked('pl-b'), viewports: checked('pl-v'), perf_targets: { load_ms: num('#pf-load'), ttfb_ms: num('#pf-ttfb'), page_kb: num('#pf-kb') },
+    exit_criteria: { min_pass_rate: num('#ec-pass'), min_executed_pct: num('#ec-exec'), max_open_critical: num('#ec-crit'), max_open_major: num('#ec-maj'),
+      all_high_priority_pass: $('#ec-hi').checked, require_uat: $('#ec-uat').checked, required_audits: checked('ec-aud') },
+    approaches: { vision_fallback: $('#ap-vis').checked } } });
+  toast('Plan saved'); refresh();
+}
+async function upload() { for (const f of $('#upl').files) { const fd = new FormData(); fd.append('file', f); await api(`/projects/${S.pid}/documents`, { method: 'POST', body: fd }) } toast('Uploaded'); refresh() }
+async function pasteDoc() { if (!$('#pt-text').value.trim()) return toast('Paste some text first', 'err'); await api(`/projects/${S.pid}/documents/text`, { json: { name: $('#pt-name').value || 'pasted.md', text: $('#pt-text').value } }); refresh() }
+async function delDoc(id) { if (confirm('Remove this document?')) { await api('/documents/' + id, { method: 'DELETE' }); refresh() } }
+const genPlan = b => busy(b, async () => { await api(`/projects/${S.pid}/plan/generate`, { method: 'POST' }); toast('Test plan generated'); refresh() });
+const genCases = b => busy(b, async () => { const c = await api(`/projects/${S.pid}/generate`, { json: { max_cases: +$('#gen-n').value } }); toast(`${c.length} test cases created`); await loadProjects(); location.hash = `#/p/${S.pid}/cases` });
+async function discover(b) { await busy(b, () => api(`/projects/${S.pid}/discover?max_pages=${+$('#dis-n').value}`, { method: 'POST' })); toast('Crawling in the background; new cases and pages appear in a minute.'); }
+async function importFeature() { const fd = new FormData(); fd.append('file', $('#feat').files[0]); const c = await api(`/projects/${S.pid}/import/gherkin`, { method: 'POST', body: fd }); toast(`${c.length} scenarios imported`); await loadProjects(); location.hash = `#/p/${S.pid}/cases` }
+
+/* ---------- test cases ---------- */
+async function tabCases(p) {
+  const [cases, an] = await Promise.all([api(`/projects/${p.id}/cases`), api(`/projects/${p.id}/analytics`)]);
+  S.cases = cases; S.an = an;
+  const f = S.caseFilter;
+  put('#tab', h`<div class="card"><div class="row"><input class="grow" id="f-q" placeholder="Search title or requirement…" value="${f.q}" oninput="S.caseFilter.q=this.value;paintCases()">
+    <select id="f-type" onchange="S.caseFilter.type=this.value;paintCases()" style="width:auto"><option value="">all types</option>${[...new Set(cases.map(c => c.test_type))].map(t => h`<option ${f.type === t ? 'selected' : ''}>${t}</option>`)}</select>
+    <select onchange="S.caseFilter.priority=this.value;paintCases()" style="width:auto"><option value="">any priority</option>${['high', 'medium', 'low'].map(t => h`<option ${f.priority === t ? 'selected' : ''}>${t}</option>`)}</select>
+    <select onchange="S.caseFilter.approach=this.value;paintCases()" style="width:auto"><option value="">any approach</option>${['auto', 'ui', 'api', 'keyword'].map(t => h`<option ${f.approach === t ? 'selected' : ''}>${t}</option>`)}</select>
+    <button class="pri" onclick="editCase()">+ New case</button><button onclick="runSelected()">▶ Run selected</button><a class="btn" href="/api/projects/${p.id}/gherkin" download="${p.name}.feature">Export Gherkin</a></div></div>
+    <div class="card" style="padding:4px 8px"><div id="cases-body"></div></div>`);
+  paintCases();
+}
+function paintCases() {
+  const f = S.caseFilter, stat = Object.fromEntries(S.an.cases.map(c => [c.case_id, c]));
+  const list = S.cases.filter(c => (!f.q || (c.title + c.requirement_ref).toLowerCase().includes(f.q.toLowerCase())) && (!f.type || c.test_type === f.type) && (!f.priority || c.priority === f.priority) && (!f.approach || c.approach === f.approach));
+  put('#cases-body', list.length ? h`<table><tr><th></th><th>Title</th><th>Approach</th><th>Type</th><th>Priority</th><th>Requirement</th><th>Rec</th><th>Result</th><th></th></tr>
+    ${list.map(c => { const s = stat[c.id]; return h`<tr class="${c.enabled ? '' : 'mut'}"><td><input type="checkbox" ${S.selected.has(c.id) ? 'checked' : ''} onchange="selCase(${c.id},this.checked)" style="width:auto"></td>
+      <td><a href="#" onclick="editCase(${c.id});return false" style="color:inherit"><b>${c.title}</b></a><div class="mut sm">${c.steps.slice(0, 3).join(' → ')}</div></td>
+      <td title="${c.approach_reason}">${c.approach}${c.data_sets.length ? h` <span class="pill">×${c.data_sets.length} data</span>` : ''}${c.keywords ? h` <span class="pill">keywords</span>` : ''}</td>
+      <td>${c.test_type}</td><td class="${c.priority === 'high' ? 'bad' : ''}">${c.priority}</td><td>${c.requirement_ref}</td><td>${c.recorded ? '✓' : '–'}</td>
+      <td>${s ? h`${badge(s.last_status)} <span class="sm mut">${s.pass_rate}%</span>${s.flaky ? ' ⚠' : ''}` : h`<span class="mut">–</span>`}</td>
+      <td style="white-space:nowrap"><button class="sm" title="Run this case" onclick="runCases([${c.id}])">▶</button> <button class="sm" title="Gherkin" onclick="showGherkin(${c.id})">BDD</button> <button class="sm dng" onclick="delCase(${c.id})">✕</button></td></tr>` })}</table>`
+    : h`<div class="empty">No test cases${S.cases.length ? ' match the filters' : ' yet. Upload requirements and generate them, import Gherkin, or add one manually'}.</div>`);
+}
+function selCase(id, on) { on ? S.selected.add(id) : S.selected.delete(id) }
+const runSelected = () => S.selected.size ? runCases([...S.selected]) : toast('Tick some cases first', 'err');
+async function runCases(ids) { const r = await api(`/projects/${S.pid}/runs`, { json: { mode: 'auto', case_ids: ids } }); toast(`Run #${r.run_id} started`); location.hash = `#/p/${S.pid}/runs` }
+async function delCase(id) { if (confirm('Delete this test case and its results?')) { await api('/cases/' + id, { method: 'DELETE' }); refresh() } }
+async function showGherkin(id) { const t = await api(`/cases/${id}/gherkin`); modal('Gherkin', h`<pre>${t}</pre>`, null) }
+function editCase(id) {
+  const c = id ? S.cases.find(x => x.id === id) : { title: '', description: '', test_type: 'functional', priority: 'medium', requirement_ref: '', approach: 'auto', preconditions: [], steps: [], expected: '', keywords: '', data_sets: [], api_spec: null, test_data: {}, enabled: true };
+  const j = v => v && Object.keys(v).length ? JSON.stringify(v, null, 2) : '';
+  modal(id ? 'Edit test case' : 'New test case', h`<label>Title</label><input id="c-title" value="${c.title}"><label>Description</label><input id="c-desc" value="${c.description}">
+    <div class="row"><div class="grow"><label>Type</label><select id="c-type">${['functional', 'smoke', 'negative', 'boundary', 'validation', 'security', 'usability', 'regression'].map(t => h`<option ${c.test_type === t ? 'selected' : ''}>${t}</option>`)}</select></div>
+    <div class="grow"><label>Priority</label><select id="c-prio">${['high', 'medium', 'low'].map(t => h`<option ${c.priority === t ? 'selected' : ''}>${t}</option>`)}</select></div>
+    <div class="grow"><label>Approach</label><select id="c-appr">${['auto', 'ui', 'api', 'keyword'].map(t => h`<option ${c.approach === t ? 'selected' : ''}>${t}</option>`)}</select></div>
+    <div class="grow"><label>Requirement ref</label><input id="c-req" value="${c.requirement_ref}"></div></div>
+    <label>Preconditions (one per line)</label><textarea id="c-pre" style="min-height:48px">${c.preconditions.join('\n')}</textarea>
+    <label>Steps in plain English (one per line; the AI follows these)</label><textarea id="c-steps">${c.steps.join('\n')}</textarea>
+    <label>Expected result</label><input id="c-exp" value="${c.expected}">
+    <details style="margin-top:8px" ${c.keywords || c.data_sets.length || c.api_spec ? 'open' : ''}><summary>Advanced: keyword script, data rows, API spec, test data</summary>
+    <label>Keyword script (runs with no AI) e.g. <code>Click button "Login"</code></label><textarea id="c-kw">${c.keywords}</textarea>
+    <label>Data rows (JSON list; use {{key}} in steps) e.g. [{"email":"a@b","msg":"ok"}]</label><textarea id="c-data">${c.data_sets.length ? JSON.stringify(c.data_sets, null, 2) : ''}</textarea>
+    <label>API spec (JSON) {"requests":[{"method":"GET","url":"/api/x","expect_status":200}]}</label><textarea id="c-api">${j(c.api_spec)}</textarea>
+    <label>Test data (JSON)</label><textarea id="c-td" style="min-height:48px">${j(c.test_data)}</textarea></details>
+    <label class="chk" style="margin-top:8px"><input type="checkbox" id="c-en" ${c.enabled ? 'checked' : ''}>Enabled</label> ${id ? h`<label class="chk"><input type="checkbox" id="c-reset">Discard recording (re-learn on next run)</label>` : ''}`, async () => {
+    const json = t => { const v = $(t).value.trim(); return v ? JSON.parse(v) : null };
+    let data, api_spec, test_data;
+    try { data = json('#c-data') || []; api_spec = json('#c-api') || {}; test_data = json('#c-td') || {} } catch (e) { toast('Invalid JSON: ' + e.message, 'err'); return false }
+    const body = { title: $('#c-title').value, description: $('#c-desc').value, test_type: $('#c-type').value, priority: $('#c-prio').value, approach: $('#c-appr').value, requirement_ref: $('#c-req').value,
+      preconditions: lines($('#c-pre').value), steps: lines($('#c-steps').value), expected: $('#c-exp').value, keywords: $('#c-kw').value, data_sets: data, api_spec, test_data, enabled: $('#c-en').checked };
+    if (id) await api('/cases/' + id, { method: 'PUT', json: { ...body, reset_recording: !!($('#c-reset') && $('#c-reset').checked) } });
+    else await api(`/projects/${S.pid}/cases`, { json: body });
+    toast('Saved'); await loadProjects(); refresh();
+  });
+}
+
+/* ---------- runs ---------- */
+async function tabRuns(p) {
+  const pl = (await api(`/projects/${p.id}/plan`)).plan;
+  put('#tab', h`<div class="card"><h3>Start a test run</h3><div class="row">
+    <div><label>Mode</label><select id="r-mode"><option value="auto">auto (replay, AI for the rest)</option><option value="explore">explore (re-learn with AI)</option><option value="replay">replay only (no AI)</option></select></div>
+    <div><label>Browser</label><select id="r-brw">${['chrome', 'firefox', 'edge'].map(b => h`<option ${pl.browsers[0] === b ? 'selected' : ''}>${b}</option>`)}</select></div>
+    <div><label>Viewport</label><select id="r-vp"><option value="">desktop</option><option value="768x1024">tablet 768×1024</option><option value="390x844">mobile 390×844</option></select></div>
+    <div><label>Type</label><select id="r-type"><option value="">all</option>${['smoke', 'functional', 'negative', 'boundary', 'validation', 'security', 'usability', 'regression'].map(t => h`<option>${t}</option>`)}</select></div>
+    <div><label>Priority</label><select id="r-prio"><option value="">all</option><option>high</option><option>medium</option><option>low</option></select></div>
+    <div class="grow"><label>Override URL (e.g. production smoke)</label><input id="r-url" placeholder="${p.base_url}"></div></div>
+    <div class="row" style="margin-top:8px"><label class="chk"><input type="checkbox" id="r-head" checked>headless</label><label class="chk"><input type="checkbox" id="r-heal" checked>self-heal with AI</label><button class="pri" id="run-go" onclick="startRun(this)">▶ Run</button></div></div>
+    <div class="card" style="padding:4px 8px"><div id="runs-body"></div></div>`);
+  paintRuns();
+}
+async function paintRuns() {
+  const runs = await api(`/projects/${S.pid}/runs`);
+  put('#runs-body', runs.length ? h`<table><tr><th>Run</th><th>Status</th><th>Kind</th><th>Browser</th><th>Result</th><th>Started</th></tr>${runs.map(r => h`<tr class="click" onclick="openRun(${r.id})"><td>#${r.id}</td><td>${badge(r.status)}${r.status === 'running' ? raw(' <span class="spin"></span>') : ''}</td><td>${r.mode}</td><td>${r.browser}${r.viewport ? ' ' + r.viewport : ''}</td>
+    <td>${r.mode === 'audit' ? h`${(r.summary || {}).findings ?? 0} findings` : h`${r.passed}/${r.total} passed`}</td><td class="mut">${date(r.started_at)}</td></tr>`)}</table>` : h`<div class="empty">No runs yet.</div>`);
+  clearTimeout(S.timer);
+  if (runs.some(r => ['running', 'queued'].includes(r.status)) && S.tab === 'runs') S.timer = setTimeout(paintRuns, 3000);
+}
+async function startRun(b) {
+  const body = { mode: $('#r-mode').value, browser: $('#r-brw').value, viewport: $('#r-vp').value, headless: $('#r-head').checked, heal: $('#r-heal').checked, test_type: $('#r-type').value || null, priority: $('#r-prio').value || null, base_url: $('#r-url').value || null };
+  await busy(b, async () => { const r = await api(`/projects/${S.pid}/runs`, { json: body }); toast(`Run #${r.run_id} started`); openRun(r.run_id) });
+  paintRuns();
+}
+async function openRun(id) {
+  const r = await api('/runs/' + id);
+  const total = r.results.length, ok = r.results.filter(x => x.status === 'passed').length;
+  drawer(h`Run #${r.id} ${badge(r.status)}`, h`<div class="mut sm">${r.mode} · ${r.browser} ${r.viewport} · ${date(r.started_at)}</div>
+    ${r.error ? h`<pre class="bad">${r.error}</pre>` : ''}
+    ${r.mode === 'audit' ? h`<p>${(r.summary || {}).findings || 0} findings across ${((r.summary || {}).pages || []).length} page(s): ${Object.entries((r.summary || {}).by_category || {}).map(([k, v]) => h`<span class="pill">${k}: ${v}</span> `)}</p><a href="#/p/${S.pid}/defects">See them in Defects →</a>`
+      : h`<p><b>${ok}/${total}</b> passed ${r.status === 'running' ? raw('<span class="spin"></span>') : ''} · <a href="/api/runs/${r.id}/report" target="_blank">open HTML report ↗</a></p>
+      ${r.results.map(x => h`<details style="margin:6px 0;border:1px solid var(--line);border-radius:8px;padding:6px 10px"><summary>${badge(x.status)} <b>${x.title}</b> <span class="pill">${x.approach || x.mode}</span>${x.dataset ? h` <span class="mut sm">${x.dataset}</span>` : ''} <span class="mut sm">${Math.round(x.duration)}s</span>
+        ${x.failure_type ? h` <span class="pill ${x.failure_type === 'product_defect' ? 'bad' : 'warn'}">${x.failure_type.replace('_', ' ')}</span>` : ''}</summary>
+        <div class="${x.status === 'passed' ? 'mut' : 'bad'} sm" style="margin:6px 0">${x.message}</div>
+        ${x.defect ? h`<div class="card" style="background:var(--soft)"><b>🐞 ${x.defect.title}</b><div class="sm">Severity <span class="${x.defect.severity}">${x.defect.severity}</span></div></div>` : ''}
+        <ol class="steps">${x.steps.map(st => h`<li class="${st.status === 'passed' ? '' : 'bad'}">${st.status === 'passed' ? '✓' : '✗'} ${st.description}${st.error ? h`<div class="sm">${st.error}</div>` : ''}${st.screenshot ? h`<img class="thumb" loading="lazy" src="/artifacts/${st.screenshot}" onclick="lightbox(this.src)">` : ''}</li>`)}</ol></details>`)}`}`);
+  if (['running', 'queued'].includes(r.status)) { const token = S.drawerPoll = Symbol(); setTimeout(() => { if (S.drawerPoll === token && $('.drawer')) openRun(id) }, 3000) }
+}
+
+/* ---------- defects ---------- */
+async function tabDefects(p) {
+  S.defects = await api(`/projects/${p.id}/defects`);
+  put('#tab', h`<div class="card"><div class="row"><select id="d-st" onchange="paintDefects()" style="width:auto"><option value="">all states</option><option>open</option><option>reopened</option><option>closed</option></select>
+    <select id="d-cat" onchange="paintDefects()" style="width:auto"><option value="">all categories</option>${[...new Set(S.defects.map(d => d.category))].map(c => h`<option>${c}</option>`)}</select>
+    <select id="d-sev" onchange="paintDefects()" style="width:auto"><option value="">any severity</option><option>critical</option><option>major</option><option>minor</option><option>trivial</option></select>
+    <span class="mut sm">Defects close automatically when a later run passes (auto-retest) and reopen if they return.</span></div></div>
+    <div class="card" style="padding:4px 8px"><div id="def-body"></div></div>`);
+  paintDefects();
+}
+function paintDefects() {
+  const st = $('#d-st').value, cat = $('#d-cat').value, sev = $('#d-sev').value;
+  const list = S.defects.filter(d => (!st || d.status === st) && (!cat || d.category === cat) && (!sev || d.severity === sev));
+  put('#def-body', list.length ? h`<table><tr><th>#</th><th>State</th><th>Severity</th><th>Category</th><th>Title</th><th>Found</th></tr>${list.map(d => h`<tr class="click" onclick="openDefect(${d.id})"><td>${d.id}</td><td>${badge(d.status)}${d.reopen_count ? ' ×' + d.reopen_count : ''}</td><td class="${d.severity}">${d.severity}</td><td>${d.category}</td><td>${d.title}</td><td class="mut sm">${date(d.created_at)}</td></tr>`)}</table>` : h`<div class="empty">No defects match. Either things are great or nothing has run yet.</div>`);
+}
+function openDefect(id) {
+  const d = S.defects.find(x => x.id === id), r = d.report || {};
+  drawer(h`🐞 #${d.id} ${badge(d.status)}`, h`<h3>${d.title}</h3><div class="row"><span class="pill ${d.severity}">${d.severity}</span><span class="pill">${d.category}</span><span class="pill">${d.source}</span>${r.requirement_ref ? h`<span class="pill">${r.requirement_ref}</span>` : ''}</div>
+    ${r.url ? h`<p class="mut">${r.url}</p>` : ''}${r.environment ? h`<p class="mut sm">${r.environment}</p>` : ''}
+    <h4>Steps to reproduce</h4><ol>${(r.steps_to_reproduce || []).map(s => h`<li>${s}</li>`)}</ol>
+    <h4>Expected</h4><p>${r.expected || '–'}</p><h4>Actual</h4><p class="bad">${r.actual || '–'}</p>
+    ${r.evidence ? (/^(runs\/)/.test(r.evidence) ? h`<h4>Evidence</h4><img class="thumb" src="/artifacts/${r.evidence}" onclick="lightbox(this.src)">` : h`<h4>Evidence</h4><pre>${r.evidence}</pre>`) : ''}
+    <div class="row" style="margin-top:14px">${d.status === 'closed' ? h`<button onclick="setDefect(${d.id},'reopened')">Reopen</button>` : h`<button class="pri" onclick="setDefect(${d.id},'closed')">Mark closed (won't fix / verified)</button>`}</div>`);
+}
+async function setDefect(id, status) { await api('/defects/' + id, { method: 'PUT', json: { status } }); closeLayer(); refresh() }
+
+/* ---------- audits ---------- */
+async function tabQuality(p) {
+  const [runs, defs, plan] = await Promise.all([api(`/projects/${p.id}/runs`), api(`/projects/${p.id}/defects`), api(`/projects/${p.id}/plan`)]);
+  const audits = runs.filter(r => r.mode === 'audit'), found = defs.filter(d => d.source === 'audit' && d.status !== 'closed'), cats = {};
+  found.forEach(d => (cats[d.category] ||= []).push(d));
+  put('#tab', h`<div class="card"><h3>Run quality audits</h3><p class="mut sm">Accessibility (axe), performance, passive security checks, UI health and responsive overflow. Findings become tracked defects.</p>
+    <label>Pages (paths, one per line; empty = plan pages or home)</label><textarea id="a-pages" style="min-height:48px">${plan.plan.pages.filter(Boolean).join('\n')}</textarea>
+    <div class="row"><label class="chk">Viewports:</label>${['desktop', 'tablet', 'mobile'].map(b => h`<label class="chk"><input type="checkbox" name="a-v" value="${b}" ${plan.plan.viewports.includes(b) ? 'checked' : ''}>${b}</label>`)}
+    <select id="a-brw" style="width:auto">${['chrome', 'firefox', 'edge'].map(b => h`<option>${b}</option>`)}</select><button class="pri" onclick="startAudit(this)">🔍 Run audits</button></div></div>
+    <div class="grid">${['accessibility', 'performance', 'security', 'ui'].map(c => h`<div class="kpi"><b class="${(cats[c] || []).length ? 'bad' : 'ok'}">${(cats[c] || []).length}</b><span>open ${c} findings</span></div>`)}</div><br>
+    <div class="card"><h3>Open findings</h3>${found.length ? h`<table>${found.slice(0, 80).map(d => h`<tr class="click" onclick="location.hash='#/p/${p.id}/defects'"><td class="${d.severity}">${d.severity}</td><td>${d.category}</td><td>${d.title}</td><td class="mut sm">${(d.report || {}).url || ''}</td></tr>`)}</table>` : h`<div class="empty">No open findings. Run an audit.</div>`}</div>
+    <div class="card" style="padding:4px 8px"><h3 style="padding:8px">Audit history</h3>${audits.length ? h`<table>${audits.map(r => h`<tr class="click" onclick="openRun(${r.id})"><td>#${r.id}</td><td>${badge(r.status)}</td><td>${(r.summary || {}).findings ?? '–'} findings</td><td class="mut">${date(r.started_at)}</td></tr>`)}</table>` : h`<div class="empty">None yet.</div>`}</div>`);
+  if (runs.some(r => r.mode === 'audit' && r.status === 'running') && S.tab === 'quality') S.timer = setTimeout(refresh, 4000);
+}
+async function startAudit(b) {
+  const pages = lines($('#a-pages').value);
+  await busy(b, () => api(`/projects/${S.pid}/audit`, { json: { paths: pages.length ? pages : null, viewports: checked('a-v'), browser: $('#a-brw').value } }));
+  toast('Audit started'); setTimeout(refresh, 1500);
+}
+
+/* ---------- sign-off ---------- */
+async function tabSignoff(p) {
+  const [v, hist] = await Promise.all([api(`/projects/${p.id}/signoff`), api(`/projects/${p.id}/signoffs`)]);
+  put('#tab', h`<div class="grid2"><div class="card"><h3>Release decision <span class="${v.decision}" style="font-size:20px">${v.decision}</span></h3>
+    <table>${v.criteria.map(c => h`<tr><td class="${c.ok ? 'ok' : 'bad'}">${c.ok ? '✓' : '✗'}</td><td>${c.name}</td><td>${c.actual}</td><td class="mut sm">target ${c.target}</td></tr>`)}</table>
+    <p class="mut sm">Change the thresholds under Requirements &amp; plan → Exit criteria.</p></div>
+    <div class="card"><h3>Record sign-off</h3><label>UAT approved by (client / business user)</label><input id="so-uat" value="${v.uat_approved_by || ''}" placeholder="Name, role">
+    <label>Notes</label><textarea id="so-notes" style="min-height:60px" placeholder="Known issues accepted, scope notes…"></textarea>
+    <button class="pri" style="margin-top:8px" onclick="recordSignoff(this)">Record ${v.decision} decision</button>
+    <h3 style="margin-top:18px">History</h3>${hist.length ? h`<table>${hist.map(x => h`<tr><td>${badge(x.decision === 'GO' ? 'passed' : 'failed')} ${x.decision}</td><td>${x.uat_approved_by || ''}</td><td class="mut sm">${date(x.created_at)}</td></tr>`)}</table>` : h`<span class="mut">No decisions recorded.</span>`}</div></div>`);
+}
+const recordSignoff = b => busy(b, async () => { const r = await api(`/projects/${S.pid}/signoff`, { json: { uat_approved_by: $('#so-uat').value, notes: $('#so-notes').value } }); toast(`Recorded: ${r.decision}`); refresh() });
+
+/* ---------- settings ---------- */
+async function tabSettings(p) {
+  const [provs, plan, models] = await Promise.all([api('/providers'), api(`/projects/${p.id}/plan`), fetch(`/api/projects/${p.id}/models`).then(r => r.json())]);
+  const llm = p.llm, per = llm.models || {}, roles = plan.plan.roles || {};
+  put('#tab', h`<div class="grid2"><div class="card"><h3>Project</h3><label>Name</label><input id="s-name" value="${p.name}"><label>Application URL</label><input id="s-url" value="${p.base_url}"><label>Description</label><textarea id="s-desc" style="min-height:48px">${p.description}</textarea>
+      <h3 style="margin-top:14px">Test credentials</h3><p class="mut sm">Sent to the browser only. The AI sees placeholders like {{password}}.</p><div id="cred-rows">${Object.keys(p.credentials).map(k => credRow(k, '***'))}</div>
+      <button class="sm" onclick="addCred()">+ credential</button>
+      <h3 style="margin-top:14px">Roles (test accounts per role, JSON)</h3><textarea id="s-roles">${Object.keys(roles).length ? JSON.stringify(roles, null, 2) : ''}</textarea><p class="mut sm">{"admin":{"username":"a","password":"p"}}; a case selects one with test_data {"role":"admin"}.</p>
+      <button class="pri" onclick="saveSettings(this)">Save project</button></div>
+    <div class="card"><h3>AI model for this project</h3><div class="row"><div class="grow"><label>Provider</label><select id="l-prov">${provs.map(x => h`<option ${llm.provider === x ? 'selected' : ''}>${x}</option>`)}</select></div>
+      <div class="grow"><label>Model (or "auto" = best fit per step)</label><input id="l-model" value="${llm.model || ''}" placeholder="auto"></div></div>
+      <label>Base URL (azure_foundry / openai_compatible / local)</label><input id="l-base" value="${llm.base_url || ''}">
+      <label>Per-step override (blank = use the model above; "auto" allowed)</label>
+      <div class="row">${['generate', 'agent', 'analyze', 'vision'].map(r => h`<div class="grow"><span class="sm mut">${r}</span><input id="l-${r}" value="${per[r] || ''}"></div>`)}</div>
+      <h3 style="margin-top:14px">Currently resolves to</h3>${models.detail ? h`<div class="bad sm">${models.detail}</div>` : h`<table>${Object.entries(models).map(([k, v]) => h`<tr><td class="mut">${k}</td><td>${v}</td></tr>`)}</table>`}
+      <p class="mut sm">API keys come from environment variables / .env (OPENAI_API_KEY, OPENROUTER_API_KEY, ANTHROPIC_API_KEY, …).</p>
+      <button class="pri" onclick="saveSettings(this)">Save project</button></div></div>
+    <div class="card"><h3>Danger zone</h3><button class="dng" onclick="delProject()">Delete this project and all its data</button></div>`);
+}
+const addCred = () => $('#cred-rows').insertAdjacentHTML('beforeend', flat(credRow('', '')));
+const credRow = (k, v) => h`<div class="row" style="margin:3px 0"><input class="grow cr-k" placeholder="name e.g. username" value="${k}"><input class="grow cr-v" type="password" placeholder="value" value="${v}"></div>`;
+async function saveSettings(b) {
+  await busy(b, async () => {
+    const credentials = {}; document.querySelectorAll('#cred-rows .row').forEach(r => { const k = $('.cr-k', r).value.trim(); if (k) credentials[k] = $('.cr-v', r).value });
+    const models = {}; ['generate', 'agent', 'analyze', 'vision'].forEach(r => { if ($('#l-' + r).value.trim()) models[r] = $('#l-' + r).value.trim() });
+    const llm = { provider: $('#l-prov').value, model: $('#l-model').value.trim() }; if ($('#l-base').value.trim()) llm.base_url = $('#l-base').value.trim(); if (Object.keys(models).length) llm.models = models;
+    let roles = {}; try { roles = $('#s-roles').value.trim() ? JSON.parse($('#s-roles').value) : {} } catch (e) { return toast('Roles JSON invalid: ' + e.message, 'err') }
+    await api('/projects/' + S.pid, { method: 'PUT', json: { name: $('#s-name').value, base_url: $('#s-url').value, description: $('#s-desc').value, credentials, llm } });
+    await api(`/projects/${S.pid}/plan`, { method: 'PUT', json: { roles } });
+    toast('Saved'); await loadProjects(); refresh();
+  });
+}
+async function delProject() { if (confirm('Delete this project, its cases, runs and defects? This cannot be undone.')) { await api('/projects/' + S.pid, { method: 'DELETE' }); S.projects = []; location.hash = '' } }
+
+const PAGES = { overview: tabOverview, plan: tabPlan, cases: tabCases, runs: tabRuns, defects: tabDefects, quality: tabQuality, signoff: tabSignoff, settings: tabSettings };
+render();
+</script>
+</body>
+</html>

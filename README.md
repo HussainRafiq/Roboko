@@ -28,6 +28,21 @@ ROBOKO_LLM_MODEL=<any model id your provider offers>
 OPENROUTER_API_KEY=...
 ```
 
+## The web UI: manage everything in one place
+
+Open <http://127.0.0.1:8000> after setup. No build step, no extra services.
+
+| Tab | What you manage |
+|---|---|
+| Overview | Pass rate, trend, open defects, coverage by type, traceability, release readiness, AI health summary |
+| Requirements & plan | Upload or paste requirements; generate the test plan and test cases with AI; crawl the site; import Gherkin; edit scope, browsers, viewports, performance targets and exit criteria |
+| Test cases | Search and filter; create and edit (steps, keyword script, data rows, API spec, approach); run selected; Gherkin view and export |
+| Runs | Start runs (mode, browser, viewport, filters, URL override); live progress; per-case steps, screenshots and defect details; HTML report |
+| Defects | Lifecycle (open, auto-retested, closed, reopened); reproduction steps, evidence, manual close or reopen |
+| Audits | Accessibility, performance, security and UI audits; open findings by category; history |
+| Sign-off | Exit criteria with evidence, GO / NO-GO, UAT approver, decision history |
+| Settings | Project details, test credentials and roles, AI provider and model per project (with per-step overrides and what "auto" resolves to), delete project |
+
 ## Quick tour (CLI)
 
 ```bash

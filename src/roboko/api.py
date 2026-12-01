@@ -141,6 +141,24 @@ def create_app() -> FastAPI:
         doc = services.add_document(s, pid, file.filename or "upload.txt", await file.read())
         return {"id": doc.id, "filename": doc.filename, "chars": len(doc.text)}
 
+    @app.post("/api/projects/{pid}/documents/text", status_code=201)
+    def add_text_doc(pid: int, body: dict, s: Session = Depends(get_session)):
+        doc = services.add_document(s, pid, (body.get("name") or "pasted.md"),
+                                    (body.get("text") or "").encode("utf-8"))
+        return {"id": doc.id, "filename": doc.filename, "chars": len(doc.text)}
+
+    @app.delete("/api/documents/{did}", status_code=204)
+    def delete_document(did: int, s: Session = Depends(get_session)):
+        from .db import Document
+        doc = s.get(Document, did)
+        if doc:
+            s.delete(doc)
+
+    @app.get("/api/projects/{pid}/gherkin", response_class=PlainTextResponse)
+    def gherkin_all(pid: int, s: Session = Depends(get_session)):
+        from .bdd import to_gherkin
+        return "\n".join(to_gherkin(services.case_dict(c)) for c in services.get_project(s, pid).cases)
+
     @app.get("/api/projects/{pid}/documents")
     def documents(pid: int, s: Session = Depends(get_session)):
         return [{"id": d.id, "filename": d.filename, "chars": len(d.text)}
@@ -176,9 +194,11 @@ def create_app() -> FastAPI:
         if case is None:
             raise LookupError(f"Case {cid} not found")
         data = body.model_dump(exclude={"reset_recording"}, exclude_none=True)
+        intent_changed = any(k in data and getattr(case, k) != data[k]
+                             for k in ("steps", "expected", "keywords", "preconditions"))
         for k, v in data.items():
             setattr(case, k, v)
-        if body.reset_recording or {"steps", "expected"} & data.keys():
+        if body.reset_recording or intent_changed:
             case.recording = None  # edited intent invalidates the old recording
         return services.case_dict(case)
 
@@ -203,7 +223,8 @@ def create_app() -> FastAPI:
     @app.get("/api/projects/{pid}/runs")
     def runs(pid: int, s: Session = Depends(get_session)):
         return [{"id": r.id, "status": r.status, "mode": r.mode, "started_at": r.started_at,
-                 "finished_at": r.finished_at,
+                 "finished_at": r.finished_at, "browser": r.browser, "viewport": r.viewport,
+                 "summary": r.summary, "error": r.error,
                  "passed": sum(x.status == "passed" for x in r.results), "total": len(r.results)}
                 for r in reversed(services.get_project(s, pid).runs)]
 
@@ -213,8 +234,10 @@ def create_app() -> FastAPI:
         if run is None:
             raise LookupError(f"Run {rid} not found")
         return {"id": run.id, "status": run.status, "mode": run.mode, "error": run.error,
+                "browser": run.browser, "viewport": run.viewport, "summary": run.summary,
+                "started_at": run.started_at, "finished_at": run.finished_at,
                 "results": [{"case_id": r.case_id, "title": r.case.title, "status": r.status,
-                             "mode": r.mode, "duration": r.duration, "message": r.message,
+                             "approach": r.approach, "dataset": r.dataset, "mode": r.mode, "duration": r.duration, "message": r.message,
                              "failure_type": r.failure_type, "defect": r.defect,
                              "steps": r.steps} for r in run.results]}
 
