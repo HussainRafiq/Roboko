@@ -10,6 +10,7 @@ from . import config
 from .agent import Outcome, explore
 from .browser import Page
 from .db import Case, Project, Result, Run, session_scope, utcnow
+from .defects import build_defect
 from .llm import LLMClient, LLMError, LLMRouter, build_router, resolve
 from .recording import StepRecorder
 from .replay import replay
@@ -42,7 +43,21 @@ def create_run(project_id: int, mode: str = "auto") -> int:
 
 
 def _case_dict(c: Case) -> dict:
-    return {"title": c.title, "description": c.description, "steps": c.steps, "expected": c.expected}
+    return {"title": c.title, "description": c.description, "steps": c.steps, "expected": c.expected,
+            "test_type": c.test_type, "preconditions": c.preconditions, "test_data": c.test_data,
+            "priority": c.priority, "requirement_ref": c.requirement_ref}
+
+
+def select_case_ids(project_id: int, *, test_type: str | None = None,
+                    priority: str | None = None) -> list[int] | None:
+    """Ids of enabled cases matching the filters (None = no filter, run everything)."""
+    if not test_type and not priority:
+        return None
+    with session_scope() as s:
+        cases = s.get(Project, project_id).cases
+        return [c.id for c in cases if c.enabled
+                and (not test_type or c.test_type == test_type)
+                and (not priority or c.priority == priority)]
 
 
 def _run_case(page: Page, case: Case, project: Project, run: Run, deps: RunnerDeps, heal: bool):
@@ -63,7 +78,7 @@ def _run_case(page: Page, case: Case, project: Project, run: Run, deps: RunnerDe
             return explore(page, resolve(get_client(), "agent"), _case_dict(case), base_url=base, credentials=creds,
                            recorder=StepRecorder(shot_dir, rel))
         except LLMError as exc:  # misconfigured provider/model/key
-            return Outcome("error", f"LLM error: {exc}")
+            return Outcome("error", f"LLM error: {exc}", failure_type="test_issue")
 
     wants_replay = run.mode == "replay" or (run.mode == "auto" and case.recording)
     if not wants_replay:
@@ -74,8 +89,9 @@ def _run_case(page: Page, case: Case, project: Project, run: Run, deps: RunnerDe
     page.reset()
     outcome = replay(page, case.recording, base_url=base, credentials=creds,
                      recorder=StepRecorder(shot_dir, rel))
-    if outcome.status == "failed" and heal and run.mode == "auto":
-        healed = do_explore()  # app changed? let the AI re-learn the flow
+    # Only heal automation breakage. A failed assertion is a real product bug: never "heal" it away.
+    if outcome.status == "failed" and outcome.failure_type == "test_issue" and heal and run.mode == "auto":
+        healed = do_explore()  # UI changed? let the AI re-learn the flow
         healed.message = f"Replay broke ({outcome.message}); AI re-explored: {healed.message}"
         return healed, "heal"
     return outcome, "replay"
@@ -98,13 +114,16 @@ def execute_run(run_id: int, deps: RunnerDeps | None = None, *, headless: bool =
                 try:
                     outcome, mode = _run_case(page, case, project, run, deps, heal)
                 except Exception as exc:  # one broken case must not stop the run
-                    outcome, mode = Outcome("error", f"{type(exc).__name__}: {exc}"), "explore"
+                    outcome = Outcome("error", f"{type(exc).__name__}: {exc}", failure_type="test_issue")
+                    mode = "explore"
                 if outcome.status == "passed" and outcome.recording:
                     case.recording = outcome.recording
                 s.add(Result(
                     run_id=run.id, case_id=case.id, status=outcome.status, mode=mode,
                     duration=(dt.datetime.now() - started).total_seconds(),
-                    message=outcome.message, steps=[log.to_dict() for log in outcome.logs],
+                    message=outcome.message, failure_type=outcome.failure_type,
+                    defect=build_defect(_case_dict(case), outcome, project.base_url),
+                    steps=[log.to_dict() for log in outcome.logs],
                 ))
                 s.commit()  # dashboard shows progress live
             run.status = "done"

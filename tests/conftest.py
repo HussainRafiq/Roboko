@@ -43,7 +43,8 @@ LOGIN_SCRIPT = [
 class FakePage(Page):
     """Tiny login app. `button_label` lets tests simulate a UI change that breaks locators."""
 
-    def __init__(self, button_label="Sign in"):
+    def __init__(self, button_label="Sign in", login_works=True):
+        self.login_works = login_works
         self.button_label, self.page, self.typed = button_label, "blank", {}
 
     def _elements(self):
@@ -76,7 +77,7 @@ class FakePage(Page):
                 "text": "Welcome back" if self.page == "dash" else "Please sign in"}
 
     def click(self, target):
-        if self._resolve(target) == 2 and self.typed == {"username": "alice", "password": "secret"}:
+        if self._resolve(target) == 2 and self.login_works and self.typed == {"username": "alice", "password": "secret"}:
             self.page = "dash"
 
     def type_text(self, target, text):

@@ -53,6 +53,16 @@ Per-project or global; keys are read from environment variables, not stored in t
 
 Use a model that follows JSON instructions reliably; the agent needs one JSON action per step.
 
+## Works like a QA / SQA engineer (web only, for now)
+
+- **Test design, not just happy paths:** generated cases use equivalence partitioning, boundary values, negative and error-guessing tests, basic security (e.g. protected pages need login) and usability checks. Each has a type (`smoke`, `functional`, `negative`, `boundary`, `validation`, `security`, `usability`, `regression`), priority, preconditions, test data and a **requirement reference** for traceability.
+- **Real bugs vs broken tests:** every failure is classified. A failed assertion is a *product defect*; a missing element or an LLM/automation problem is a *test issue*. Only test issues trigger self-heal, so Roboko never "heals" a real bug away.
+- **Auto bug reports:** each product defect gets a report with severity, steps to reproduce, expected vs actual, environment and a screenshot.
+- **Traceability and coverage:** analytics show requirement-to-test status, coverage by type, defects by severity, and flaky tests.
+- **Suites and CI gates:** `roboko run shop --test-type smoke --priority high`. The command exits with code 1 if any test fails.
+
+Scope: web applications in Chrome. Mobile, API and performance testing are on the [roadmap](docs/ROADMAP.md).
+
 ## Security notes
 
 - Test credentials are sent to the browser only. The LLM sees placeholders like `{{password}}`, never values.

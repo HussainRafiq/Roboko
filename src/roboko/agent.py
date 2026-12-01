@@ -35,7 +35,8 @@ class Outcome:
     status: str  # passed | failed | error
     message: str
     logs: list[StepLog] = field(default_factory=list)
-    recording: list[dict] | None = None
+    recording: dict | None = None
+    failure_type: str = ""  # product_defect (app misbehaves) | test_issue (automation/LLM problem)
 
 
 def _render(snap: dict) -> str:
@@ -55,8 +56,11 @@ def _render(snap: dict) -> str:
 def _prompt(case: dict, creds: dict, history: list[str], snap: dict) -> str:
     steps = "\n".join(f"- {s}" for s in case.get("steps", []))
     secrets = ", ".join("{{" + k + "}}" for k in creds) or "(none)"
+    pre = "; ".join(case.get("preconditions") or []) or "(none)"
+    data = ", ".join(f"{k}={v}" for k, v in (case.get("test_data") or {}).items()) or "(none)"
     return (
-        f"TEST CASE: {case['title']}\n{case.get('description', '')}\nSteps:\n{steps}\n"
+        f"TEST CASE: {case['title']} [{case.get('test_type', 'functional')}]\n"
+        f"{case.get('description', '')}\nPreconditions: {pre}\nTest data: {data}\nSteps:\n{steps}\n"
         f"Expected: {case.get('expected', '')}\nSecret placeholders available: {secrets}\n\n"
         f"HISTORY:\n{chr(10).join(history) or '(none yet)'}\n\nCURRENT PAGE:\n{_render(snap)}"
     )
@@ -124,6 +128,7 @@ def explore(
                     str(action.get("message", "")) + note,
                     recorder.logs,
                     {"version": 1, "steps": recorded} if passed else None,
+                    "" if passed else "product_defect",
                 )
             step = {k: v for k, v in action.items() if k not in ("index", "reason", "verdict")}
             element = None
@@ -139,8 +144,9 @@ def explore(
                 step["locators"] = build_locators(element)
             if not run_step(step, element, idx) and errors >= MAX_CONSECUTIVE_ERRORS:
                 break
-        return Outcome("error", "Agent could not complete the test case (too many errors or steps).", recorder.logs)
+        return Outcome("error", "Agent could not complete the test case (too many errors or steps).",
+                       recorder.logs, failure_type="test_issue")
     except AssertionFailed as exc:
-        return Outcome("failed", str(exc), recorder.logs)
+        return Outcome("failed", str(exc), recorder.logs, failure_type="product_defect")
     except LLMError as exc:
-        return Outcome("error", f"LLM error: {exc}", recorder.logs)
+        return Outcome("error", f"LLM error: {exc}", recorder.logs, failure_type="test_issue")

@@ -16,7 +16,7 @@ from . import config, services
 from .db import Case, Run, session_scope
 from .llm import PROVIDERS, LLMError, build_router
 from .reports import ai_summary, project_analytics, render_run_html
-from .runner import create_run, execute_run
+from .runner import create_run, execute_run, select_case_ids
 
 
 def get_session():
@@ -38,6 +38,10 @@ class CaseIn(BaseModel):
     steps: list[str] | None = None
     expected: str | None = None
     priority: str | None = None
+    test_type: str | None = None
+    requirement_ref: str | None = None
+    preconditions: list[str] | None = None
+    test_data: dict | None = None
     enabled: bool | None = None
     reset_recording: bool = False
 
@@ -51,6 +55,8 @@ class RunIn(BaseModel):
     headless: bool = True
     heal: bool = True
     case_ids: list[int] | None = None
+    test_type: str | None = None  # e.g. smoke -> quick sanity suite
+    priority: str | None = None
 
 
 def create_app() -> FastAPI:
@@ -132,7 +138,9 @@ def create_app() -> FastAPI:
         services.get_project(s, pid)
         case = Case(project_id=pid, title=body.title or "Untitled", description=body.description or "",
                     steps=body.steps or [], expected=body.expected or "",
-                    priority=body.priority or "medium", source="manual")
+                    priority=body.priority or "medium", test_type=body.test_type or "functional",
+                    requirement_ref=body.requirement_ref or "", preconditions=body.preconditions or [],
+                    test_data=body.test_data or {}, source="manual")
         s.add(case)
         s.flush()
         return services.case_dict(case)
@@ -159,9 +167,10 @@ def create_app() -> FastAPI:
     @app.post("/api/projects/{pid}/runs", status_code=202)
     def start_run(pid: int, body: RunIn):
         run_id = create_run(pid, body.mode)
+        case_ids = body.case_ids or select_case_ids(pid, test_type=body.test_type, priority=body.priority)
         threading.Thread(
             target=execute_run, args=(run_id,),
-            kwargs={"headless": body.headless, "heal": body.heal, "case_ids": body.case_ids},
+            kwargs={"headless": body.headless, "heal": body.heal, "case_ids": case_ids},
             daemon=True,
         ).start()
         return {"run_id": run_id}
@@ -181,6 +190,7 @@ def create_app() -> FastAPI:
         return {"id": run.id, "status": run.status, "mode": run.mode, "error": run.error,
                 "results": [{"case_id": r.case_id, "title": r.case.title, "status": r.status,
                              "mode": r.mode, "duration": r.duration, "message": r.message,
+                             "failure_type": r.failure_type, "defect": r.defect,
                              "steps": r.steps} for r in run.results]}
 
     @app.get("/api/runs/{rid}/report", response_class=HTMLResponse)

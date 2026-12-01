@@ -80,3 +80,40 @@ def test_api_smoke():
     assert c.post(f"/api/projects/{pid}/documents", files={"file": ("x.exe", b"")}).status_code == 400
     assert c.get("/api/projects/999").status_code == 404
     assert c.get("/").status_code == 200
+
+
+def test_product_bug_is_reported_as_defect_and_never_healed():
+    pid = _setup()
+    _run(pid, ScriptedLLM(LOGIN_SCRIPT), FakePage())  # records a good script
+    # App regression: login no longer works. Replay's assertion fails -> real bug, no AI involved.
+    r = _result(_run(pid, ScriptedLLM([]), FakePage(login_works=False)))
+    assert (r.status, r.mode, r.failure_type) == ("failed", "replay", "product_defect")
+    assert r.defect["severity"] == "minor" and "Welcome" in r.defect["actual"]
+    assert r.defect["steps_to_reproduce"][-1].startswith("assert_text")
+    with session_scope() as s:
+        a = project_analytics(s, pid)
+    assert a["failure_types"] == {"product_defect": 1}
+    assert a["defects_by_severity"] == {"minor": 1}
+
+
+def test_stale_locator_is_test_issue_not_defect():
+    pid = _setup()
+    _run(pid, ScriptedLLM(LOGIN_SCRIPT), FakePage())
+    r = _result(_run(pid, ScriptedLLM([{"action": "done", "verdict": "fail", "message": "x"}]),
+                     FakePage(button_label="Log in"), "replay"))
+    assert (r.failure_type, r.defect) == ("test_issue", None)
+
+
+def test_traceability_and_run_filters():
+    from roboko.runner import select_case_ids
+
+    pid = _setup()
+    with session_scope() as s:
+        s.add(Case(project_id=pid, title="Smoke", test_type="smoke", priority="high", requirement_ref="REQ-1"))
+        s.add(Case(project_id=pid, title="Edge", test_type="boundary", priority="low", requirement_ref="REQ-2"))
+    assert len(select_case_ids(pid, test_type="smoke")) == 1
+    assert len(select_case_ids(pid, priority="low")) == 1
+    assert select_case_ids(pid) is None
+    with session_scope() as s:
+        trace = {t["requirement"]: t["status"] for t in project_analytics(s, pid)["traceability"]}
+    assert trace["REQ-1"] == "not run" and trace["(unmapped)"] == "not run"

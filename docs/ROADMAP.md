@@ -10,3 +10,7 @@
 - [ ] Slack / Teams / webhook notifications
 - [ ] Alembic migrations
 - [ ] Docs site and example projects in `examples/`
+- [ ] API testing (REST/GraphQL) and mobile apps
+- [ ] Performance smoke checks and accessibility (axe) audits
+- [ ] Export defects to Jira / GitHub Issues
+- [ ] Cross-browser runs

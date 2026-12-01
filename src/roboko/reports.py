@@ -53,6 +53,20 @@ def project_analytics(s: Session, project_id: int) -> dict:
         "pass_rate": _rate(sum(r.status == "passed" for r in by_run[run.id]), len(by_run[run.id])),
     } for run in runs[-20:]]
 
+    defects = [r.defect for r in results if r.defect]
+    trace: dict[str, dict] = {}
+    latest = {r.case_id: r for r in counted}  # last known result per case
+    for c in cases.values():
+        row = trace.setdefault(c.requirement_ref or "(unmapped)", {"requirement": c.requirement_ref or "(unmapped)", "cases": [], "statuses": []})
+        row["cases"].append(c.title)
+        row["statuses"].append(latest[c.id].status if c.id in latest else "not run")
+    traceability = [{
+        "requirement": r["requirement"], "cases": r["cases"],
+        "status": "not run" if set(r["statuses"]) == {"not run"} else
+                  "failed" if any(x in ("failed", "error") for x in r["statuses"]) else
+                  "partial" if "not run" in r["statuses"] else "passed",
+    } for r in trace.values()]
+
     failures = Counter(r.message.split(":")[0][:120] for r in counted if r.status != "passed")
     return {
         "total_cases": len(cases),
@@ -63,6 +77,11 @@ def project_analytics(s: Session, project_id: int) -> dict:
         "by_mode": dict(Counter(r.mode for r in counted)),
         "trend": trend,
         "cases": sorted(case_stats, key=lambda c: c["pass_rate"]),
+        "by_type": dict(Counter(c.test_type for c in cases.values())),
+        "failure_types": dict(Counter(r.failure_type for r in counted if r.status != "passed" and r.failure_type)),
+        "defects_by_severity": dict(Counter(d["severity"] for d in defects)),
+        "open_defects": defects[-20:],
+        "traceability": sorted(traceability, key=lambda t: t["requirement"]),
         "top_failures": failures.most_common(5),
         "flaky_cases": [c["title"] for c in case_stats if c["flaky"]],
     }
@@ -83,7 +102,10 @@ details{margin:.3rem 0}img{max-width:420px;border:1px solid #ddd}</style></head>
 {% if run.error %}<p class="error">{{ run.error }}</p>{% endif %}
 <table><tr><th>Test case</th><th>Status</th><th>Mode</th><th>Time</th></tr>
 {% for r in results %}<tr><td>{{ r.case.title }}</td><td class="{{ r.status }}">{{ r.status }}</td>
-<td>{{ r.mode }}</td><td>{{ '%.1f'|format(r.duration) }}s</td></tr>
+<td>{{ r.mode }}{% if r.failure_type %} <small>({{ r.failure_type.replace('_', ' ') }})</small>{% endif %}</td><td>{{ '%.1f'|format(r.duration) }}s</td></tr>
+{% if r.defect %}<tr><td colspan="4"><b>Defect [{{ r.defect.severity }}]</b> {{ r.defect.title }}<br>
+Expected: {{ r.defect.expected }}<br>Actual: {{ r.defect.actual }}<br>Steps to reproduce:
+<ol>{% for st in r.defect.steps_to_reproduce %}<li>{{ st }}</li>{% endfor %}</ol></td></tr>{% endif %}
 <tr><td colspan="4"><details><summary>{{ r.message or 'steps' }}</summary><ol>
 {% for st in r.steps %}<li class="{{ st.status }}">{{ st.description }}
 {% if st.error %}<em> - {{ st.error }}</em>{% endif %}

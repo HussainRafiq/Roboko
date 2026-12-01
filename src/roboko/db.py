@@ -62,6 +62,10 @@ class Case(Base):
     steps: Mapped[list] = mapped_column(JSON, default=list)  # natural-language steps
     expected: Mapped[str] = mapped_column(Text, default="")
     priority: Mapped[str] = mapped_column(String(20), default="medium")
+    test_type: Mapped[str] = mapped_column(String(30), default="functional")
+    requirement_ref: Mapped[str] = mapped_column(String(200), default="")  # traceability
+    preconditions: Mapped[list] = mapped_column(JSON, default=list)
+    test_data: Mapped[dict] = mapped_column(JSON, default=dict)
     source: Mapped[str] = mapped_column(String(20), default="ai")  # ai | manual
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     recording: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # recorded script
@@ -92,6 +96,8 @@ class Result(Base):
     mode: Mapped[str] = mapped_column(String(20))  # explore | replay | heal
     duration: Mapped[float] = mapped_column(Float, default=0.0)
     message: Mapped[str] = mapped_column(Text, default="")
+    failure_type: Mapped[str] = mapped_column(String(20), default="")  # product_defect | test_issue
+    defect: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # auto bug report
     steps: Mapped[list] = mapped_column(JSON, default=list)  # step logs with screenshots
     created_at: Mapped[dt.datetime] = mapped_column(default=utcnow)
 

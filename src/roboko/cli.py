@@ -8,9 +8,9 @@ import typer
 from sqlalchemy import select
 
 from . import config, services
-from .db import Project, session_scope
+from .db import Project, Run, session_scope
 from .reports import project_analytics, render_run_html
-from .runner import create_run, execute_run
+from .runner import create_run, execute_run, select_case_ids
 
 app = typer.Typer(help="Roboko: AI web testing with record-and-replay.", no_args_is_help=True)
 
@@ -67,17 +67,26 @@ def generate(project: str, max_cases: int = 20):
 
 
 @app.command()
-def run(project: str, mode: str = "auto", headed: bool = False, no_heal: bool = False):
-    """Run tests. auto = replay recordings, AI-explore anything not yet recorded."""
+def run(project: str, mode: str = "auto", headed: bool = False, no_heal: bool = False,
+        test_type: str = typer.Option("", help="e.g. smoke, regression, negative"),
+        priority: str = typer.Option("", help="high | medium | low")):
+    """Run tests (auto = replay recordings, AI-explore the rest). Exit code 1 if any test fails."""
     with session_scope() as s:
         pid = _pid(s, project)
     run_id = create_run(pid, mode)
-    execute_run(run_id, headless=not headed, heal=not no_heal)
+    execute_run(run_id, headless=not headed, heal=not no_heal,
+                case_ids=select_case_ids(pid, test_type=test_type or None, priority=priority or None))
     with session_scope() as s:
         out = config.data_dir() / "runs" / str(run_id)
         out.mkdir(parents=True, exist_ok=True)
         (out / "report.html").write_text(render_run_html(s, run_id, prefix="../../"), encoding="utf-8")
-        typer.echo(f"Run {run_id} finished. Report: {out / 'report.html'}")
+        results = s.get(Run, run_id).results
+        bad = [r for r in results if r.status in ("failed", "error")]
+        bugs = sum(1 for r in results if r.defect)
+        typer.echo(f"Run {run_id}: {len(results) - len(bad)}/{len(results)} passed, "
+                   f"{bugs} product defect(s). Report: {out / 'report.html'}")
+    if bad:
+        raise typer.Exit(1)  # quality gate for CI
 
 
 @app.command("set-llm")

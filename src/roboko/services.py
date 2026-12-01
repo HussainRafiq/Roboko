@@ -22,7 +22,9 @@ def project_dict(p: Project, *, mask: bool = True) -> dict:
 
 def case_dict(c: Case) -> dict:
     return {"id": c.id, "project_id": c.project_id, "title": c.title, "description": c.description,
-            "steps": c.steps, "expected": c.expected, "priority": c.priority, "source": c.source,
+            "steps": c.steps, "expected": c.expected, "priority": c.priority, "test_type": c.test_type,
+            "requirement_ref": c.requirement_ref, "preconditions": c.preconditions,
+            "test_data": c.test_data, "source": c.source,
             "enabled": c.enabled, "recorded": c.recording is not None}
 
 
@@ -80,7 +82,9 @@ def generate_for_project(s: Session, project_id: int, *, max_cases: int = 20,
         if g.title.lower() in existing:
             continue
         case = Case(project_id=p.id, title=g.title, description=g.description, steps=g.steps,
-                    expected=g.expected, priority=g.priority, source="ai")
+                    expected=g.expected, priority=g.priority, test_type=g.test_type,
+                    requirement_ref=g.requirement_ref, preconditions=g.preconditions,
+                    test_data=g.test_data, source="ai")
         s.add(case)
         created.append(case)
     s.flush()
