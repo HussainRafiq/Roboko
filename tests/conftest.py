@@ -6,15 +6,15 @@ import json
 
 import pytest
 
-from testpilot.browser import Page, StepError
-from testpilot.browser.locators import build_locators
-from testpilot.llm import LLMClient
+from roboko.browser import Page, StepError
+from roboko.browser.locators import build_locators
+from roboko.llm import LLMClient
 
 
 @pytest.fixture(autouse=True)
 def isolated_env(tmp_path, monkeypatch):
-    monkeypatch.setenv("TESTPILOT_DATA_DIR", str(tmp_path / "data"))
-    monkeypatch.setenv("TESTPILOT_DATABASE_URL", f"sqlite:///{tmp_path / 'test.db'}")
+    monkeypatch.setenv("ROBOKO_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("ROBOKO_DATABASE_URL", f"sqlite:///{tmp_path / 'test.db'}")
 
 
 class ScriptedLLM(LLMClient):

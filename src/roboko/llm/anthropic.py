@@ -9,7 +9,7 @@ from .http import post_json
 class AnthropicClient(LLMClient):
     def __init__(self, *, model: str, base_url: str, api_key: str | None = None, **_):
         if not model:
-            raise LLMError("No model configured (set llm.model or TESTPILOT_LLM_MODEL).")
+            raise LLMError("No model configured (set llm.model or ROBOKO_LLM_MODEL).")
         if not api_key:
             raise LLMError("Anthropic API key missing (set ANTHROPIC_API_KEY).")
         self.model = model

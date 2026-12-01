@@ -1,4 +1,4 @@
-"""Command-line interface: `testpilot --help`."""
+"""Command-line interface: `roboko --help`."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from .db import Project, session_scope
 from .reports import project_analytics, render_run_html
 from .runner import create_run, execute_run
 
-app = typer.Typer(help="TestPilot: AI web testing with record-and-replay.", no_args_is_help=True)
+app = typer.Typer(help="Roboko: AI web testing with record-and-replay.", no_args_is_help=True)
 
 
 def _pid(s, name: str) -> int:
@@ -27,8 +27,8 @@ def serve(host: str = "127.0.0.1", port: int = 8000):
     """Start the dashboard + API."""
     import uvicorn
 
-    typer.echo(f"TestPilot dashboard: http://{host}:{port}")
-    uvicorn.run("testpilot.api:app", host=host, port=port)
+    typer.echo(f"Roboko dashboard: http://{host}:{port}")
+    uvicorn.run("roboko.api:app", host=host, port=port)
 
 
 @app.command("project-create")

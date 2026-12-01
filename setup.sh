@@ -12,4 +12,4 @@ PY=$(command -v python3 || command -v python || true)
 [ -f .env ] || { cp .env.example .env; echo "Created .env - add your LLM API key there."; }
 
 echo "Setup complete. Chrome must be installed (Selenium downloads the driver automatically)."
-[ "${1:-}" = "--no-start" ] || .venv/bin/testpilot serve
+[ "${1:-}" = "--no-start" ] || .venv/bin/roboko serve

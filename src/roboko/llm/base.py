@@ -1,4 +1,4 @@
-"""LLM abstraction. Everything else in TestPilot depends only on `LLMClient`."""
+"""LLM abstraction. Everything else in Roboko depends only on `LLMClient`."""
 
 from __future__ import annotations
 

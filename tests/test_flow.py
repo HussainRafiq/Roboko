@@ -1,10 +1,10 @@
 """End-to-end: generate -> explore (records) -> replay without LLM -> heal -> analytics -> API."""
 
 from conftest import LOGIN_SCRIPT, FakePage, ScriptedLLM
-from testpilot import services
-from testpilot.db import Case, Result, session_scope
-from testpilot.reports import project_analytics, render_run_html
-from testpilot.runner import RunnerDeps, create_run, execute_run
+from roboko import services
+from roboko.db import Case, Result, session_scope
+from roboko.reports import project_analytics, render_run_html
+from roboko.runner import RunnerDeps, create_run, execute_run
 
 
 def _setup():
@@ -70,7 +70,7 @@ def test_analytics_and_report():
 def test_api_smoke():
     from fastapi.testclient import TestClient
 
-    from testpilot.api import create_app
+    from roboko.api import create_app
 
     c = TestClient(create_app())
     pid = c.post("/api/projects", json={"name": "api", "credentials": {"password": "p"}}).json()["id"]

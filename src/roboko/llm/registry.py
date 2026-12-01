@@ -31,7 +31,7 @@ PROVIDERS: dict[str, dict] = {
     "ollama": {"kind": "openai", "base_url": "http://localhost:11434/v1"},
     "lmstudio": {"kind": "openai", "base_url": "http://localhost:1234/v1"},
     "azure_foundry": {"kind": "openai", "api_key_env": "AZURE_AI_API_KEY", "auth_header": "api-key"},
-    "openai_compatible": {"kind": "openai", "api_key_env": "TESTPILOT_LLM_API_KEY"},
+    "openai_compatible": {"kind": "openai", "api_key_env": "ROBOKO_LLM_API_KEY"},
 }
 
 

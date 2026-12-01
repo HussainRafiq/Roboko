@@ -54,7 +54,7 @@ class RunIn(BaseModel):
 
 
 def create_app() -> FastAPI:
-    app = FastAPI(title="TestPilot", version="0.1.0")
+    app = FastAPI(title="Roboko", version="0.1.0")
     app.mount("/artifacts", StaticFiles(directory=config.data_dir()), name="artifacts")
 
     @app.exception_handler(LookupError)

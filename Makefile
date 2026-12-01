@@ -2,7 +2,7 @@
 setup:
 	./setup.sh --no-start
 run:
-	.venv/bin/testpilot serve
+	.venv/bin/roboko serve
 test:
 	.venv/bin/pytest
 lint:

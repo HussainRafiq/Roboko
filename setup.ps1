@@ -1,5 +1,5 @@
 # One-click setup for Windows:  powershell -ExecutionPolicy Bypass -File setup.ps1
-# Creates a virtualenv, installs TestPilot, creates .env, then starts the dashboard.
+# Creates a virtualenv, installs Roboko, creates .env, then starts the dashboard.
 param([switch]$NoStart)
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
@@ -14,4 +14,4 @@ if (-not (Test-Path .venv)) { & $py.Source -m venv .venv }
 if (-not (Test-Path .env)) { Copy-Item .env.example .env; Write-Host "Created .env - add your LLM API key there." }
 
 Write-Host "`nSetup complete. Chrome must be installed (Selenium downloads the driver automatically)."
-if (-not $NoStart) { & .\.venv\Scripts\testpilot.exe serve }
+if (-not $NoStart) { & .\.venv\Scripts\roboko.exe serve }

@@ -3,11 +3,11 @@ import io
 import pytest
 
 from conftest import ScriptedLLM
-from testpilot.browser.locators import build_locators
-from testpilot.executor import substitute
-from testpilot.generator import generate_cases
-from testpilot.ingest import extract_text
-from testpilot.llm import LLMError, extract_json
+from roboko.browser.locators import build_locators
+from roboko.executor import substitute
+from roboko.generator import generate_cases
+from roboko.ingest import extract_text
+from roboko.llm import LLMError, extract_json
 
 
 def test_extract_json_handles_fences_and_chatter():
@@ -54,7 +54,7 @@ def test_generator_dedupes_and_caps():
 
 
 def test_auto_ranking_and_choice():
-    from testpilot.llm.auto import choose, rank_models
+    from roboko.llm.auto import choose, rank_models
 
     ranked = rank_models(["text-embedding-3", "m-mini", "m-base", "m-pro", "whisper-1"])
     assert ranked == ["m-mini", "m-base", "m-pro"]  # non-chat dropped, weak -> strong
@@ -64,8 +64,8 @@ def test_auto_ranking_and_choice():
 
 
 def test_router_fixed_auto_and_per_role_overrides(monkeypatch):
-    from testpilot.llm import build_router
-    from testpilot.llm.auto import register_auto_models
+    from roboko.llm import build_router
+    from roboko.llm.auto import register_auto_models
 
     monkeypatch.setenv("OPENROUTER_API_KEY", "k")
     fixed = build_router({"provider": "openrouter", "model": "vendor/m1"})

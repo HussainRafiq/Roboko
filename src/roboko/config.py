@@ -8,7 +8,7 @@ from pathlib import Path
 
 def _load_dotenv() -> None:
     """Tiny .env loader so setup needs no extra dependency."""
-    path = Path(os.environ.get("TESTPILOT_ENV_FILE", ".env"))
+    path = Path(os.environ.get("ROBOKO_ENV_FILE", ".env"))
     if not path.is_file():
         return
     for line in path.read_text(encoding="utf-8").splitlines():
@@ -23,20 +23,20 @@ _load_dotenv()
 
 
 def data_dir() -> Path:
-    path = Path(os.environ.get("TESTPILOT_DATA_DIR", "./data")).resolve()
+    path = Path(os.environ.get("ROBOKO_DATA_DIR", "./data")).resolve()
     path.mkdir(parents=True, exist_ok=True)
     return path
 
 
 def database_url() -> str:
-    return os.environ.get("TESTPILOT_DATABASE_URL") or f"sqlite:///{data_dir() / 'testpilot.db'}"
+    return os.environ.get("ROBOKO_DATABASE_URL") or f"sqlite:///{data_dir() / 'roboko.db'}"
 
 
 def default_llm_config() -> dict:
     """Global LLM defaults; a project's own config overrides these."""
     cfg = {
-        "provider": os.environ.get("TESTPILOT_LLM_PROVIDER", "openai"),
-        "model": os.environ.get("TESTPILOT_LLM_MODEL", ""),
-        "base_url": os.environ.get("TESTPILOT_LLM_BASE_URL", ""),
+        "provider": os.environ.get("ROBOKO_LLM_PROVIDER", "openai"),
+        "model": os.environ.get("ROBOKO_LLM_MODEL", ""),
+        "base_url": os.environ.get("ROBOKO_LLM_BASE_URL", ""),
     }
     return {k: v for k, v in cfg.items() if v}

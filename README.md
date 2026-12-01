@@ -1,6 +1,6 @@
-# TestPilot
+# Roboko
 
-**Open-source AI web testing. Describe your use cases once; TestPilot writes the tests, runs them in Chrome, records them, and replays them with no AI the next time.**
+**Open-source AI web testing. Describe your use cases once; Roboko writes the tests, runs them in Chrome, records them, and replays them with no AI the next time.**
 
 1. **Ingest** use cases from PDF, Excel, Word, CSV, Markdown, or plain text.
 2. **Generate** test cases with an LLM of your choice.
@@ -23,19 +23,19 @@ Each creates the environment, installs everything, copies `.env.example` to `.en
 Then put your LLM key in `.env` and set the model, for example:
 
 ```
-TESTPILOT_LLM_PROVIDER=openrouter
-TESTPILOT_LLM_MODEL=<any model id your provider offers>
+ROBOKO_LLM_PROVIDER=openrouter
+ROBOKO_LLM_MODEL=<any model id your provider offers>
 OPENROUTER_API_KEY=...
 ```
 
 ## Quick tour (CLI)
 
 ```bash
-testpilot project-create shop --url https://shop.example.com --username qa@example.com --password '...'
-testpilot add-doc shop ./use-cases.xlsx
-testpilot generate shop
-testpilot run shop            # 1st run: AI explores + records. Later runs: replay.
-testpilot analytics shop
+roboko project-create shop --url https://shop.example.com --username qa@example.com --password '...'
+roboko add-doc shop ./use-cases.xlsx
+roboko generate shop
+roboko run shop            # 1st run: AI explores + records. Later runs: replay.
+roboko analytics shop
 ```
 
 Everything is also available in the dashboard and the REST API (`/docs` for OpenAPI).
@@ -56,7 +56,7 @@ Use a model that follows JSON instructions reliably; the agent needs one JSON ac
 ## Security notes
 
 - Test credentials are sent to the browser only. The LLM sees placeholders like `{{password}}`, never values.
-- Credentials are stored in plain text in the local SQLite DB. Use dedicated test accounts and run TestPilot only on machines you trust.
+- Credentials are stored in plain text in the local SQLite DB. Use dedicated test accounts and run Roboko only on machines you trust.
 - Only test applications you are authorised to test.
 
 ## How it works

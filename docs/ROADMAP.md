@@ -2,7 +2,7 @@
 
 - [ ] Playwright `Page` backend (multi-browser)
 - [ ] Edit recorded steps in the dashboard
-- [ ] Scheduled runs and CI mode (`testpilot run --fail-on-error` exit codes)
+- [ ] Scheduled runs and CI mode (`roboko run --fail-on-error` exit codes)
 - [ ] Export recordings to standalone Selenium/pytest code
 - [ ] Parse images/screenshots in use-case docs with a vision model
 - [ ] Encrypt stored credentials; secret-manager integrations

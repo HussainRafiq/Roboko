@@ -6,9 +6,9 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import pytest
 
 from conftest import LOGIN_SCRIPT, ScriptedLLM
-from testpilot import services
-from testpilot.db import Case, Result, session_scope
-from testpilot.runner import RunnerDeps, create_run, execute_run
+from roboko import services
+from roboko.db import Case, Result, session_scope
+from roboko.runner import RunnerDeps, create_run, execute_run
 
 PAGE = b"""<html><body><h1>Sign in</h1>
 <input name="username" placeholder="User"><input name="password" type="password">
@@ -38,7 +38,7 @@ def site():
 
 @pytest.mark.browser
 def test_real_chrome_explore_then_replay(site):
-    from testpilot.runner import default_page_factory
+    from roboko.runner import default_page_factory
 
     try:
         page = default_page_factory(headless=True)

@@ -73,7 +73,7 @@ def ai_summary(client: LLMClient | LLMRouter, analytics: dict) -> str:
     return resolve(client, "analyze").complete(system, str(analytics), temperature=0.3, max_tokens=500)
 
 
-_TEMPLATE = """<!doctype html><html><head><meta charset="utf-8"><title>TestPilot run {{ run.id }}</title>
+_TEMPLATE = """<!doctype html><html><head><meta charset="utf-8"><title>Roboko run {{ run.id }}</title>
 <style>body{font:14px system-ui;margin:2rem auto;max-width:960px;padding:0 1rem}
 .passed{color:#15803d}.failed,.error{color:#b91c1c}.skipped{color:#a16207}
 table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ddd;padding:6px;text-align:left}

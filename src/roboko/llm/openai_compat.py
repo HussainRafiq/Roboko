@@ -18,7 +18,7 @@ class OpenAICompatClient(LLMClient):
         extra_headers: dict | None = None,
     ):
         if not model:
-            raise LLMError("No model configured (set llm.model or TESTPILOT_LLM_MODEL).")
+            raise LLMError("No model configured (set llm.model or ROBOKO_LLM_MODEL).")
         self.model = model
         self.url = base_url.rstrip("/") + "/chat/completions"
         self.headers = {"Content-Type": "application/json", **(extra_headers or {})}
