@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TestPilot</title>
+<style>
+:root{--bg:#f7f7f8;--fg:#18181b;--card:#fff;--line:#e4e4e7;--acc:#4f46e5;--ok:#15803d;--bad:#b91c1c;--warn:#a16207}
+@media(prefers-color-scheme:dark){:root{--bg:#18181b;--fg:#f4f4f5;--card:#27272a;--line:#3f3f46;--acc:#818cf8;--ok:#4ade80;--bad:#f87171;--warn:#facc15}}
+*{box-sizing:border-box}body{margin:0;font:14px system-ui;background:var(--bg);color:var(--fg)}
+header{padding:12px 20px;border-bottom:1px solid var(--line);display:flex;gap:12px;align-items:center}
+main{display:grid;grid-template-columns:260px 1fr;gap:16px;padding:16px;max-width:1200px;margin:auto}
+@media(max-width:800px){main{grid-template-columns:1fr}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px;margin-bottom:14px}
+input,select,textarea,button{font:inherit;padding:6px 8px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--fg);width:100%;margin:3px 0}
+button{width:auto;cursor:pointer;background:var(--acc);color:#fff;border:0}button.sec{background:transparent;color:var(--fg);border:1px solid var(--line)}
+li.p{list-style:none;padding:6px;border-radius:6px;cursor:pointer}li.p.on{background:var(--line)}ul{padding:0;margin:0}
+table{width:100%;border-collapse:collapse}td,th{padding:5px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+.passed{color:var(--ok)}.failed,.error{color:var(--bad)}.skipped{color:var(--warn)}.row{display:flex;gap:8px;flex-wrap:wrap}
+.muted{color:#71717a}.stat{font-size:22px;font-weight:600}
+</style></head><body>
+<header><b>✈ TestPilot</b><span class="muted">AI web testing · record once, replay forever</span></header>
+<main>
+<aside><div class="card"><b>Projects</b><ul id="projects"></ul></div>
+<div class="card"><b>New project</b>
+<input id="n_name" placeholder="Name"><input id="n_url" placeholder="https://app.example.com">
+<input id="n_user" placeholder="Test username"><input id="n_pass" type="password" placeholder="Test password">
+<select id="n_prov"></select><input id="n_model" placeholder="LLM model id">
+<input id="n_base" placeholder="LLM base URL (optional)"><button onclick="createProject()">Create</button></div></aside>
+<section id="detail"><div class="card muted">Select or create a project.</div></section>
+</main>
+<script>
+const $=id=>document.getElementById(id);let cur=null,timer=null;
+const api=async(p,o={})=>{const r=await fetch('/api'+p,o);if(!r.ok){alert((await r.json()).detail||r.statusText);throw 0}return r.status==204?null:r.json()};
+const j=(m,b)=>({method:m,headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function init(){const pr=await api('/providers');$('n_prov').innerHTML=pr.map(p=>`<option>${p}</option>`).join('');load()}
+async function load(){const ps=await api('/projects');$('projects').innerHTML=ps.map(p=>`<li class="p ${cur==p.id?'on':''}" onclick="sel(${p.id})">${esc(p.name)} <span class="muted">${p.cases} cases</span></li>`).join('');if(cur)detail()}
+async function createProject(){const llm={provider:$('n_prov').value};if($('n_model').value)llm.model=$('n_model').value;if($('n_base').value)llm.base_url=$('n_base').value;
+const credentials={};if($('n_user').value)credentials.username=$('n_user').value;if($('n_pass').value)credentials.password=$('n_pass').value;
+const p=await api('/projects',j('POST',{name:$('n_name').value,base_url:$('n_url').value,credentials,llm}));cur=p.id;load()}
+function sel(id){cur=id;load()}
+async function detail(){const provs=await api('/providers');const mdl=await fetch(`/api/projects/${cur}/models`).then(r=>r.json()).then(d=>d.detail?{error:d.detail}:d).catch(()=>({error:'unavailable'}));
+const [p,cases,docs,runs,an]=await Promise.all([api('/projects/'+cur),api(`/projects/${cur}/cases`),api(`/projects/${cur}/documents`),api(`/projects/${cur}/runs`),api(`/projects/${cur}/analytics`)]);
+$('detail').innerHTML=`
+<div class="card"><h3>${esc(p.name)} <span class="muted">${esc(p.base_url)}</span></h3>
+<div class="row"><div><div class="stat">${an.pass_rate}%</div>pass rate</div><div><div class="stat">${an.total_cases}</div>cases</div>
+<div><div class="stat">${an.recorded_cases}</div>recorded</div><div><div class="stat">${an.total_runs}</div>runs</div></div>
+${an.flaky_cases.length?`<p class="skipped">Flaky: ${an.flaky_cases.map(esc).join(', ')}</p>`:''}
+<button class="sec" onclick="aiSummary()">AI analysis</button> <span id="ai" class="muted"></span></div>
+<div class="card"><b>AI model</b> <span class="muted">per project · "auto" picks the best fit for each step</span>
+<div class="row"><select id="l_prov">${provs.map(x=>`<option ${x==(p.llm.provider||'')?'selected':''}>${x}</option>`).join('')}</select>
+<input id="l_model" style="flex:1" placeholder="model id or auto" value="${esc(p.llm.model||'')}"></div>
+<div class="row"><input id="l_gen" style="flex:1" placeholder="generate: model/auto (optional)" value="${esc((p.llm.models||{}).generate||'')}">
+<input id="l_agent" style="flex:1" placeholder="agent: model/auto" value="${esc((p.llm.models||{}).agent||'')}">
+<input id="l_an" style="flex:1" placeholder="analyze: model/auto" value="${esc((p.llm.models||{}).analyze||'')}"></div>
+<button onclick="saveLlm()">Save</button> <span class="muted">Using → ${mdl.error?esc(mdl.error):Object.entries(mdl).map(([k,v])=>k+': '+esc(v)).join(' · ')}</span></div>
+<div class="card"><b>Use-case documents</b> <span class="muted">(pdf, xlsx, docx, csv, md, txt)</span>
+<ul>${docs.map(d=>`<li>${esc(d.filename)} <span class="muted">${d.chars} chars</span></li>`).join('')}</ul>
+<input type="file" id="file" onchange="upload()"><button onclick="generate()">Generate test cases with AI</button></div>
+<div class="card"><b>Test cases</b><table><tr><th>Title</th><th>Priority</th><th>Recorded</th><th>Pass rate</th><th></th></tr>
+${cases.map(c=>{const s=an.cases.find(x=>x.case_id==c.id);return `<tr><td>${esc(c.title)}<div class="muted">${c.steps.map(esc).join(' → ')}</div></td><td>${esc(c.priority)}</td><td>${c.recorded?'✓':'–'}</td><td>${s?s.pass_rate+'%':'–'}</td><td><button class="sec" onclick="del(${c.id})">✕</button></td></tr>`}).join('')}</table>
+<div class="row" style="margin-top:8px"><select id="mode" style="width:auto"><option>auto</option><option>explore</option><option>replay</option></select>
+<button onclick="run()">▶ Run tests</button></div></div>
+<div class="card"><b>Runs</b><table>${runs.map(r=>`<tr><td><a href="/api/runs/${r.id}/report" target="_blank">#${r.id}</a></td><td class="${r.status=='done'?'passed':''}">${r.status}</td><td>${r.mode}</td><td>${r.passed}/${r.total}</td></tr>`).join('')}</table></div>`;
+clearTimeout(timer);if(runs.some(r=>r.status=='running'||r.status=='queued'))timer=setTimeout(load,3000)}
+async function saveLlm(){const models={};for(const [k,id] of [['generate','l_gen'],['agent','l_agent'],['analyze','l_an']])if($(id).value)models[k]=$(id).value;
+const llm={provider:$('l_prov').value,model:$('l_model').value};if(Object.keys(models).length)llm.models=models;
+await api('/projects/'+cur,j('PUT',{llm}));detail()}
+async function upload(){const f=$('file').files[0];if(!f)return;const fd=new FormData();fd.append('file',f);await api(`/projects/${cur}/documents`,{method:'POST',body:fd});detail()}
+async function generate(){$('detail').style.opacity=.5;try{await api(`/projects/${cur}/generate`,j('POST',{max_cases:20}))}finally{$('detail').style.opacity=1;detail()}}
+async function run(){await api(`/projects/${cur}/runs`,j('POST',{mode:$('mode').value}));detail()}
+async function del(id){await api('/cases/'+id,{method:'DELETE'});detail()}
+async function aiSummary(){$('ai').textContent='thinking…';$('ai').textContent=(await api(`/projects/${cur}/analytics/ai`,{method:'POST'})).summary}
+init();
+</script></body></html>

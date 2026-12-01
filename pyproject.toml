@@ -1,0 +1,46 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "testpilot"
+version = "0.1.0"
+description = "Open-source AI web testing: feed it use-case docs, it writes tests, runs them in Chrome via Selenium, records them, and replays them without the AI."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+dependencies = [
+  "fastapi>=0.110",
+  "uvicorn>=0.29",
+  "sqlalchemy>=2.0",
+  "selenium>=4.20",
+  "httpx>=0.27",
+  "pypdf>=4.0",
+  "openpyxl>=3.1",
+  "python-docx>=1.1",
+  "python-multipart>=0.0.9",
+  "typer>=0.12",
+  "jinja2>=3.1",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.5"]
+
+[project.scripts]
+testpilot = "testpilot.cli:app"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/testpilot"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+markers = ["browser: needs a real Chrome install (skipped when unavailable)"]
+
+[tool.ruff]
+line-length = 100
+src = ["src", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501", "B008"]

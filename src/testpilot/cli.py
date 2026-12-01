@@ -1,0 +1,118 @@
+"""Command-line interface: `testpilot --help`."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import typer
+from sqlalchemy import select
+
+from . import config, services
+from .db import Project, session_scope
+from .reports import project_analytics, render_run_html
+from .runner import create_run, execute_run
+
+app = typer.Typer(help="TestPilot: AI web testing with record-and-replay.", no_args_is_help=True)
+
+
+def _pid(s, name: str) -> int:
+    p = s.scalar(select(Project).where(Project.name == name))
+    if p is None:
+        raise typer.BadParameter(f"No project named {name!r}")
+    return p.id
+
+
+@app.command()
+def serve(host: str = "127.0.0.1", port: int = 8000):
+    """Start the dashboard + API."""
+    import uvicorn
+
+    typer.echo(f"TestPilot dashboard: http://{host}:{port}")
+    uvicorn.run("testpilot.api:app", host=host, port=port)
+
+
+@app.command("project-create")
+def project_create(name: str, url: str = "", username: str = "", password: str = "",
+                   description: str = "", provider: str = "", model: str = "",
+                   base_url: str = ""):
+    """Create a project. --model auto picks the best-fit model per step."""
+    creds = {k: v for k, v in (("username", username), ("password", password)) if v}
+    llm = {k: v for k, v in (("provider", provider), ("model", model), ("base_url", base_url)) if v}
+    with session_scope() as s:
+        p = services.create_project(s, name, url, description, creds, llm)
+        typer.echo(f"Created project {p.name} (id {p.id})")
+
+
+@app.command("project-list")
+def project_list():
+    with session_scope() as s:
+        for p in s.scalars(select(Project)):
+            typer.echo(f"{p.id}\t{p.name}\t{p.base_url}\t{len(p.cases)} cases")
+
+
+@app.command("add-doc")
+def add_doc(project: str, path: Path):
+    """Add a use-case document (pdf, xlsx, docx, csv, md, txt, ...)."""
+    with session_scope() as s:
+        doc = services.add_document(s, _pid(s, project), path.name, path.read_bytes())
+        typer.echo(f"Added {doc.filename} ({len(doc.text)} chars)")
+
+
+@app.command()
+def generate(project: str, max_cases: int = 20):
+    """Generate test cases from the project's documents using the configured LLM."""
+    with session_scope() as s:
+        for c in services.generate_for_project(s, _pid(s, project), max_cases=max_cases):
+            typer.echo(f"+ [{c.priority}] {c.title}")
+
+
+@app.command()
+def run(project: str, mode: str = "auto", headed: bool = False, no_heal: bool = False):
+    """Run tests. auto = replay recordings, AI-explore anything not yet recorded."""
+    with session_scope() as s:
+        pid = _pid(s, project)
+    run_id = create_run(pid, mode)
+    execute_run(run_id, headless=not headed, heal=not no_heal)
+    with session_scope() as s:
+        out = config.data_dir() / "runs" / str(run_id)
+        out.mkdir(parents=True, exist_ok=True)
+        (out / "report.html").write_text(render_run_html(s, run_id, prefix="../../"), encoding="utf-8")
+        typer.echo(f"Run {run_id} finished. Report: {out / 'report.html'}")
+
+
+@app.command("set-llm")
+def set_llm(project: str, provider: str = "", model: str = "", generate: str = "",
+            agent: str = "", analyze: str = "", base_url: str = ""):
+    """Change a project's LLM. Per-step overrides: --generate/--agent/--analyze (model id or auto)."""
+    with session_scope() as s:
+        p = s.get(Project, _pid(s, project))
+        llm = dict(p.llm or {})
+        for key, val in (("provider", provider), ("model", model), ("base_url", base_url)):
+            if val:
+                llm[key] = val
+        steps = {**llm.get("models", {}), **{k: v for k, v in
+                 (("generate", generate), ("agent", agent), ("analyze", analyze)) if v}}
+        if steps:
+            llm["models"] = steps
+        p.llm = llm
+        typer.echo(f"LLM settings: {llm}")
+
+
+@app.command()
+def models(project: str):
+    """Show which model each step (generate / agent / analyze) uses; resolves 'auto'."""
+    from .llm import build_router
+
+    with session_scope() as s:
+        p = s.get(Project, _pid(s, project))
+        for role, model in build_router(p.llm).describe().items():
+            typer.echo(f"{role:9} {model}")
+
+
+@app.command()
+def analytics(project: str):
+    """Print pass rate, flaky tests and top failures."""
+    import json
+
+    with session_scope() as s:
+        typer.echo(json.dumps(project_analytics(s, _pid(s, project)), indent=2))

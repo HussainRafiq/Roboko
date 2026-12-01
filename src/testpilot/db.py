@@ -1,0 +1,124 @@
+"""Persistence: SQLAlchemy models and session management."""
+
+from __future__ import annotations
+
+import datetime as dt
+from collections.abc import Iterator
+from contextlib import contextmanager
+
+from sqlalchemy import JSON, Boolean, Float, ForeignKey, String, Text, create_engine
+from sqlalchemy.orm import (
+    DeclarativeBase,
+    Mapped,
+    Session,
+    mapped_column,
+    relationship,
+    sessionmaker,
+)
+
+from . import config
+
+
+def utcnow() -> dt.datetime:
+    return dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class Project(Base):
+    __tablename__ = "projects"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200), unique=True)
+    base_url: Mapped[str] = mapped_column(String(500), default="")
+    description: Mapped[str] = mapped_column(Text, default="")
+    credentials: Mapped[dict] = mapped_column(JSON, default=dict)  # app-under-test logins
+    llm: Mapped[dict] = mapped_column(JSON, default=dict)  # per-project LLM override
+    created_at: Mapped[dt.datetime] = mapped_column(default=utcnow)
+
+    documents: Mapped[list[Document]] = relationship(cascade="all, delete-orphan")
+    cases: Mapped[list[Case]] = relationship(cascade="all, delete-orphan", order_by="Case.id")
+    runs: Mapped[list[Run]] = relationship(cascade="all, delete-orphan", order_by="Run.id")
+
+
+class Document(Base):
+    __tablename__ = "documents"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"))
+    filename: Mapped[str] = mapped_column(String(300))
+    text: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[dt.datetime] = mapped_column(default=utcnow)
+
+
+class Case(Base):
+    """A test case. Named Case (not TestCase) so pytest never tries to collect it."""
+
+    __tablename__ = "cases"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"))
+    title: Mapped[str] = mapped_column(String(300))
+    description: Mapped[str] = mapped_column(Text, default="")
+    steps: Mapped[list] = mapped_column(JSON, default=list)  # natural-language steps
+    expected: Mapped[str] = mapped_column(Text, default="")
+    priority: Mapped[str] = mapped_column(String(20), default="medium")
+    source: Mapped[str] = mapped_column(String(20), default="ai")  # ai | manual
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    recording: Mapped[dict | None] = mapped_column(JSON, nullable=True)  # recorded script
+    created_at: Mapped[dt.datetime] = mapped_column(default=utcnow)
+
+    results: Mapped[list[Result]] = relationship(cascade="all, delete-orphan")
+
+
+class Run(Base):
+    __tablename__ = "runs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"))
+    status: Mapped[str] = mapped_column(String(20), default="queued")  # queued|running|done|error
+    mode: Mapped[str] = mapped_column(String(20), default="auto")
+    started_at: Mapped[dt.datetime] = mapped_column(default=utcnow)
+    finished_at: Mapped[dt.datetime | None] = mapped_column(nullable=True)
+    error: Mapped[str] = mapped_column(Text, default="")
+
+    results: Mapped[list[Result]] = relationship(cascade="all, delete-orphan", order_by="Result.id")
+
+
+class Result(Base):
+    __tablename__ = "results"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    run_id: Mapped[int] = mapped_column(ForeignKey("runs.id"))
+    case_id: Mapped[int] = mapped_column(ForeignKey("cases.id"))
+    status: Mapped[str] = mapped_column(String(20))  # passed | failed | error | skipped
+    mode: Mapped[str] = mapped_column(String(20))  # explore | replay | heal
+    duration: Mapped[float] = mapped_column(Float, default=0.0)
+    message: Mapped[str] = mapped_column(Text, default="")
+    steps: Mapped[list] = mapped_column(JSON, default=list)  # step logs with screenshots
+    created_at: Mapped[dt.datetime] = mapped_column(default=utcnow)
+
+    case: Mapped[Case] = relationship(viewonly=True)
+
+
+_factories: dict[str, sessionmaker] = {}
+
+
+def _factory() -> sessionmaker:
+    url = config.database_url()
+    if url not in _factories:
+        args = {"check_same_thread": False} if url.startswith("sqlite") else {}
+        engine = create_engine(url, connect_args=args)
+        Base.metadata.create_all(engine)
+        _factories[url] = sessionmaker(engine, expire_on_commit=False)
+    return _factories[url]
+
+
+@contextmanager
+def session_scope() -> Iterator[Session]:
+    session = _factory()()
+    try:
+        yield session
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()

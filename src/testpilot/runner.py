@@ -1,0 +1,119 @@
+"""Orchestrates a test run. Depends on abstractions (Page, LLMClient) injected as factories."""
+
+from __future__ import annotations
+
+import datetime as dt
+from collections.abc import Callable
+from dataclasses import dataclass
+
+from . import config
+from .agent import Outcome, explore
+from .browser import Page
+from .db import Case, Project, Result, Run, session_scope, utcnow
+from .llm import LLMClient, LLMError, LLMRouter, build_router, resolve
+from .recording import StepRecorder
+from .replay import replay
+
+MODES = ("auto", "explore", "replay")
+
+
+def default_page_factory(headless: bool = True) -> Page:
+    from .browser.selenium_page import SeleniumPage, make_chrome
+
+    return SeleniumPage(make_chrome(headless=headless))
+
+
+@dataclass
+class RunnerDeps:
+    page_factory: Callable[[], Page]
+    client_factory: Callable[[dict], LLMClient | LLMRouter] = build_router
+
+
+def create_run(project_id: int, mode: str = "auto") -> int:
+    if mode not in MODES:
+        raise ValueError(f"mode must be one of {MODES}")
+    with session_scope() as s:
+        if s.get(Project, project_id) is None:
+            raise LookupError(f"Project {project_id} not found")
+        run = Run(project_id=project_id, mode=mode, status="queued")
+        s.add(run)
+        s.flush()
+        return run.id
+
+
+def _case_dict(c: Case) -> dict:
+    return {"title": c.title, "description": c.description, "steps": c.steps, "expected": c.expected}
+
+
+def _run_case(page: Page, case: Case, project: Project, run: Run, deps: RunnerDeps, heal: bool):
+    """Returns (Outcome, mode_used)."""
+    base, creds = project.base_url, project.credentials or {}
+    shot_dir = config.data_dir() / "runs" / str(run.id) / f"case_{case.id}"
+    rel = f"runs/{run.id}/case_{case.id}"
+    client: LLMClient | LLMRouter | None = None
+
+    def get_client() -> LLMClient | LLMRouter:
+        nonlocal client
+        client = client or deps.client_factory(project.llm or {})
+        return client
+
+    def do_explore() -> Outcome:
+        page.reset()
+        try:
+            return explore(page, resolve(get_client(), "agent"), _case_dict(case), base_url=base, credentials=creds,
+                           recorder=StepRecorder(shot_dir, rel))
+        except LLMError as exc:  # misconfigured provider/model/key
+            return Outcome("error", f"LLM error: {exc}")
+
+    wants_replay = run.mode == "replay" or (run.mode == "auto" and case.recording)
+    if not wants_replay:
+        return do_explore(), "explore"
+    if not case.recording:
+        return Outcome("skipped", "No recording yet; run in explore/auto mode first."), "replay"
+
+    page.reset()
+    outcome = replay(page, case.recording, base_url=base, credentials=creds,
+                     recorder=StepRecorder(shot_dir, rel))
+    if outcome.status == "failed" and heal and run.mode == "auto":
+        healed = do_explore()  # app changed? let the AI re-learn the flow
+        healed.message = f"Replay broke ({outcome.message}); AI re-explored: {healed.message}"
+        return healed, "heal"
+    return outcome, "replay"
+
+
+def execute_run(run_id: int, deps: RunnerDeps | None = None, *, headless: bool = True,
+                heal: bool = True, case_ids: list[int] | None = None) -> None:
+    deps = deps or RunnerDeps(page_factory=lambda: default_page_factory(headless))
+    with session_scope() as s:
+        run = s.get(Run, run_id)
+        run.status, run.started_at = "running", utcnow()
+        project = s.get(Project, run.project_id)
+        cases = [c for c in project.cases if c.enabled and (not case_ids or c.id in case_ids)]
+        s.commit()
+        page = None
+        try:
+            page = deps.page_factory()
+            for case in cases:
+                started = dt.datetime.now()
+                try:
+                    outcome, mode = _run_case(page, case, project, run, deps, heal)
+                except Exception as exc:  # one broken case must not stop the run
+                    outcome, mode = Outcome("error", f"{type(exc).__name__}: {exc}"), "explore"
+                if outcome.status == "passed" and outcome.recording:
+                    case.recording = outcome.recording
+                s.add(Result(
+                    run_id=run.id, case_id=case.id, status=outcome.status, mode=mode,
+                    duration=(dt.datetime.now() - started).total_seconds(),
+                    message=outcome.message, steps=[log.to_dict() for log in outcome.logs],
+                ))
+                s.commit()  # dashboard shows progress live
+            run.status = "done"
+        except Exception as exc:
+            run.status, run.error = "error", f"{type(exc).__name__}: {exc}"
+        finally:
+            if page:
+                try:
+                    page.close()
+                except Exception:
+                    pass
+            run.finished_at = utcnow()
