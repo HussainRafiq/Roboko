@@ -14,3 +14,9 @@
 - [ ] Performance smoke checks and accessibility (axe) audits
 - [ ] Export defects to Jira / GitHub Issues
 - [ ] Cross-browser runs
+- [ ] API/DB verification (capture network calls, assert status and payloads)
+- [ ] Exploratory AI agent (free crawl that hunts for errors)
+- [ ] Load/stress testing, Safari via a cloud grid
+- [ ] Authorised active security scans (OWASP ZAP integration)
+- [ ] Scheduled production smoke runs with alerts
+- [ ] Turn production bugs into regression tests in one click

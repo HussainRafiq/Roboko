@@ -9,6 +9,7 @@ from .db import Case, Document, Project
 from .generator import generate_cases
 from .ingest import extract_text
 from .llm import LLMClient, LLMRouter, build_router, resolve
+from .plan import generate_plan, merged_plan, render_plan_markdown
 
 MASK = "***"
 
@@ -89,3 +90,30 @@ def generate_for_project(s: Session, project_id: int, *, max_cases: int = 20,
         created.append(case)
     s.flush()
     return created
+
+
+def get_plan(s: Session, project_id: int) -> dict:
+    p = get_project(s, project_id)
+    return {"plan": merged_plan(p.plan), "document": p.plan_doc}
+
+
+def update_plan(s: Session, project_id: int, changes: dict) -> dict:
+    p = get_project(s, project_id)
+    p.plan = {**(p.plan or {}), **changes}
+    p.plan_doc = render_plan_markdown(p.name, p.base_url, merged_plan(p.plan))
+    return get_plan(s, project_id)
+
+
+def generate_plan_for_project(s: Session, project_id: int,
+                              client: LLMClient | LLMRouter | None = None) -> dict:
+    p = get_project(s, project_id)
+    client = resolve(client or build_router(p.llm), "generate")
+    p.plan = generate_plan(client, p.name, p.base_url, [d.text for d in p.documents], p.plan)
+    p.plan_doc = render_plan_markdown(p.name, p.base_url, merged_plan(p.plan))
+    return get_plan(s, project_id)
+
+
+def defect_dict(d) -> dict:
+    return {"id": d.id, "source": d.source, "category": d.category, "title": d.title,
+            "severity": d.severity, "status": d.status, "reopen_count": d.reopen_count,
+            "report": d.report, "created_at": d.created_at, "closed_at": d.closed_at}

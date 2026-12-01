@@ -69,12 +69,15 @@ def generate(project: str, max_cases: int = 20):
 @app.command()
 def run(project: str, mode: str = "auto", headed: bool = False, no_heal: bool = False,
         test_type: str = typer.Option("", help="e.g. smoke, regression, negative"),
-        priority: str = typer.Option("", help="high | medium | low")):
+        priority: str = typer.Option("", help="high | medium | low"),
+        browser: str = typer.Option("chrome", help="chrome | firefox | edge (cross-browser)"),
+        viewport: str = typer.Option("", help="e.g. 390x844 (responsive run)"),
+        base_url: str = typer.Option("", help="override URL, e.g. production smoke test")):
     """Run tests (auto = replay recordings, AI-explore the rest). Exit code 1 if any test fails."""
     with session_scope() as s:
         pid = _pid(s, project)
-    run_id = create_run(pid, mode)
-    execute_run(run_id, headless=not headed, heal=not no_heal,
+    run_id = create_run(pid, mode, browser=browser, viewport=viewport)
+    execute_run(run_id, headless=not headed, heal=not no_heal, base_url=base_url or None,
                 case_ids=select_case_ids(pid, test_type=test_type or None, priority=priority or None))
     with session_scope() as s:
         out = config.data_dir() / "runs" / str(run_id)
@@ -87,6 +90,59 @@ def run(project: str, mode: str = "auto", headed: bool = False, no_heal: bool = 
                    f"{bugs} product defect(s). Report: {out / 'report.html'}")
     if bad:
         raise typer.Exit(1)  # quality gate for CI
+
+
+@app.command()
+def plan(project: str, generate: bool = typer.Option(False, help="Let the AI tailor scope/pages/risks")):
+    """Show (or AI-generate) the test plan: scope, environments, entry/exit criteria."""
+    with session_scope() as s:
+        pid = _pid(s, project)
+        data = services.generate_plan_for_project(s, pid) if generate else services.update_plan(s, pid, {})
+        typer.echo(data["document"])
+
+
+@app.command()
+def audit(project: str, pages: str = typer.Option("", help="comma-separated paths, e.g. /login,/cart"),
+          headed: bool = False, browser: str = "chrome"):
+    """Accessibility, performance, security (passive), UI and responsive audits; findings become defects."""
+    from .audits import run_audit
+    from .runner import default_page_factory
+
+    with session_scope() as s:
+        pid = _pid(s, project)
+    run_id = run_audit(pid, lambda: default_page_factory(not headed, browser),
+                       [p.strip() for p in pages.split(",")] if pages else None)
+    with session_scope() as s:
+        run = s.get(Run, run_id)
+        typer.echo(f"Audit run {run_id} {run.status}: {run.summary}" + (f" {run.error}" if run.error else ""))
+
+
+@app.command()
+def defects(project: str, status: str = ""):
+    """List tracked defects and their lifecycle state."""
+    from .db import Defect
+
+    with session_scope() as s:
+        for d in s.scalars(select(Defect).where(Defect.project_id == _pid(s, project)).order_by(Defect.id)):
+            if not status or d.status == status:
+                typer.echo(f"#{d.id} [{d.status:8}] {d.severity:8} {d.category:13} {d.title[:90]}")
+
+
+@app.command("signoff")
+def signoff_cmd(project: str, uat_approve: str = typer.Option("", help="name of the UAT approver"),
+                notes: str = "", no_url_check: bool = False):
+    """Check exit criteria and record the go / no-go decision (exit code 1 on NO-GO)."""
+    from . import signoff
+
+    with session_scope() as s:
+        row = signoff.record(s, _pid(s, project), uat_approved_by=uat_approve, notes=notes,
+                             check_url=not no_url_check)
+        for c in row.criteria:
+            typer.echo(f"[{'x' if c['ok'] else ' '}] {c['name']}: {c['actual']} (target {c['target']})")
+        typer.echo(f"\nDecision: {row.decision}")
+        failed = row.decision != "GO"
+    if failed:
+        raise typer.Exit(1)
 
 
 @app.command("set-llm")

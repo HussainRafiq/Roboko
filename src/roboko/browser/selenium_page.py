@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from pathlib import Path
 
 from selenium import webdriver
 from selenium.common.exceptions import (
@@ -14,7 +15,7 @@ from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support.ui import Select
 
-from .base import Page, StepError
+from .base import BrowserInspector, Page, StepError
 
 SNAPSHOT_JS = """
 const MAX = arguments[0];
@@ -42,16 +43,36 @@ return { url: location.href, title: document.title, elements: out,
 KEYS = {"ENTER": Keys.ENTER, "TAB": Keys.TAB, "ESCAPE": Keys.ESCAPE, "ESC": Keys.ESCAPE}
 
 
-def make_chrome(headless: bool = True, window: str = "1366,900") -> webdriver.Chrome:
-    opts = webdriver.ChromeOptions()
+BROWSERS = ("chrome", "firefox", "edge")
+
+
+def make_browser(name: str = "chrome", headless: bool = True, window: str = "1366,900"):
+    """Selenium Manager downloads the matching driver automatically."""
+    name = name.lower()
+    if name not in BROWSERS:
+        raise ValueError(f"Unsupported browser {name!r}. Choose from {BROWSERS}")
+    width, height = window.split(",")
+    if name == "firefox":
+        opts = webdriver.FirefoxOptions()
+        if headless:
+            opts.add_argument("-headless")
+        driver = webdriver.Firefox(options=opts)
+        driver.set_window_size(int(width), int(height))
+        return driver
+    opts = webdriver.ChromeOptions() if name == "chrome" else webdriver.EdgeOptions()
     if headless:
         opts.add_argument("--headless=new")
     for arg in ("--no-sandbox", "--disable-dev-shm-usage", f"--window-size={window}"):
         opts.add_argument(arg)
-    return webdriver.Chrome(options=opts)  # Selenium Manager fetches the driver
+    opts.set_capability("goog:loggingPrefs", {"browser": "SEVERE"})
+    return (webdriver.Chrome if name == "chrome" else webdriver.Edge)(options=opts)
 
 
-class SeleniumPage(Page):
+def make_chrome(headless: bool = True, window: str = "1366,900"):
+    return make_browser("chrome", headless, window)
+
+
+class SeleniumPage(Page, BrowserInspector):
     def __init__(self, driver, *, timeout: float = 10, settle: float = 0.4, max_elements: int = 80):
         self.driver, self.timeout, self.settle, self.max_elements = driver, timeout, settle, max_elements
 
@@ -125,3 +146,31 @@ class SeleniumPage(Page):
 
     def close(self):
         self.driver.quit()
+
+    # ---- BrowserInspector
+    def evaluate(self, script, *args):
+        return self.driver.execute_script(script, *args)
+
+    def set_viewport(self, width, height):
+        self.driver.set_window_size(width, height)
+        time.sleep(0.3)
+
+    def cookies(self):
+        return self.driver.get_cookies()
+
+    def console_errors(self):
+        try:
+            return [e["message"] for e in self.driver.get_log("browser")]
+        except Exception:  # only Chromium exposes browser logs
+            return []
+
+    def run_axe(self):
+        import axe_selenium_python
+
+        src = (Path(axe_selenium_python.__file__).parent / "node_modules" / "axe-core" / "axe.min.js")
+        self.driver.execute_script(src.read_text(encoding="utf-8"))
+        result = self.driver.execute_async_script(
+            "const done = arguments[arguments.length - 1]; axe.run().then(r => done(r.violations));"
+        )
+        return [{"id": v["id"], "impact": v.get("impact") or "minor", "help": v["help"],
+                 "helpUrl": v["helpUrl"], "nodes": len(v["nodes"])} for v in result]

@@ -53,15 +53,38 @@ Per-project or global; keys are read from environment variables, not stored in t
 
 Use a model that follows JSON instructions reliably; the agent needs one JSON action per step.
 
-## Works like a QA / SQA engineer (web only, for now)
+## The web SQA process, automated
 
-- **Test design, not just happy paths:** generated cases use equivalence partitioning, boundary values, negative and error-guessing tests, basic security (e.g. protected pages need login) and usability checks. Each has a type (`smoke`, `functional`, `negative`, `boundary`, `validation`, `security`, `usability`, `regression`), priority, preconditions, test data and a **requirement reference** for traceability.
-- **Real bugs vs broken tests:** every failure is classified. A failed assertion is a *product defect*; a missing element or an LLM/automation problem is a *test issue*. Only test issues trigger self-heal, so Roboko never "heals" a real bug away.
-- **Auto bug reports:** each product defect gets a report with severity, steps to reproduce, expected vs actual, environment and a screenshot.
-- **Traceability and coverage:** analytics show requirement-to-test status, coverage by type, defects by severity, and flaky tests.
-- **Suites and CI gates:** `roboko run shop --test-type smoke --priority high`. The command exits with code 1 if any test fails.
+Roboko follows the standard web testing lifecycle. Web only for now; other test kinds are planned.
 
-Scope: web applications in Chrome. Mobile, API and performance testing are on the [roadmap](docs/ROADMAP.md).
+| SQA step | What Roboko does | Status |
+|---|---|---|
+| 1. Requirement analysis | Reads PDF/Excel/Word docs; scope, pages, roles, browsers, viewports and performance targets live in the project plan | Automated |
+| 2. Test planning | `roboko plan --generate` writes a plan: scope, test types with automate-vs-manual decisions, entry and exit criteria | Automated |
+| 3. Test case design | Boundary, negative, validation, security and usability cases with preconditions, test data and requirement refs; test accounts per role | Automated |
+| 4. Execution: functional | AI explores and records, then replays with no AI | Automated |
+| 4. Execution: UI and responsive | Console errors, broken links and images, missing title/viewport meta, horizontal overflow at desktop, tablet and mobile sizes | Automated |
+| 4. Execution: cross-browser | `--browser chrome\|firefox\|edge`, `--viewport 390x844` (Safari not yet) | Automated |
+| 4. Execution: accessibility | axe-core WCAG rules. Keyboard and screen-reader review stay manual | Partly automated |
+| 4. Execution: performance | Load time, TTFB, page weight and slow requests against your targets. Load and stress testing not yet | Partly automated |
+| 4. Execution: security | Passive checks only: HTTPS, security headers, cookie flags, mixed content. No active SQLi/XSS probing | Partly automated |
+| 4. Execution: API and database | Not yet | Planned |
+| 4. Execution: exploratory | Not yet; stays a human skill for now | Planned |
+| 5. Defect management | Real bugs vs broken tests are told apart. Defects get severity, repro steps, expected vs actual and a screenshot, then open -> auto-retest on every run -> closed -> reopened if it returns | Automated |
+| 6. Regression | Recorded suites replay on every run; failed assertions are never "healed" away | Automated |
+| 7. UAT | Business approver is recorded at sign-off (`--uat-approve "Name"`); the testing itself is human | Human step tracked |
+| 8. Reporting and sign-off | Pass rate, executed %, high-priority cases, open defects, browser coverage and audits are checked against the exit criteria for a GO / NO-GO decision (`roboko signoff`, exit code 1 on NO-GO) | Automated |
+| 9. Post-release | `roboko run shop --test-type smoke --base-url https://prod.example.com`; failures become tracked defects | Automated |
+
+```bash
+roboko plan shop --generate                 # steps 1-2
+roboko generate shop                        # step 3
+roboko run shop --test-type smoke           # entry smoke
+roboko run shop --browser firefox           # cross-browser
+roboko audit shop --pages /login,/cart      # a11y, perf, security, UI, responsive
+roboko defects shop                         # lifecycle state of every bug
+roboko signoff shop --uat-approve "Dana"    # go / no-go with evidence
+```
 
 ## Security notes
 

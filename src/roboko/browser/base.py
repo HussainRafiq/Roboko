@@ -50,3 +50,23 @@ class Page(ABC):
 
     @abstractmethod
     def close(self) -> None: ...
+
+
+class BrowserInspector(ABC):
+    """Optional capabilities audits need. A `Page` backend may implement this as well."""
+
+    @abstractmethod
+    def evaluate(self, script: str, *args): ...
+
+    @abstractmethod
+    def set_viewport(self, width: int, height: int) -> None: ...
+
+    @abstractmethod
+    def cookies(self) -> list[dict]: ...
+
+    @abstractmethod
+    def console_errors(self) -> list[str]: ...
+
+    @abstractmethod
+    def run_axe(self) -> list[dict]:
+        """Accessibility violations: [{id, impact, help, helpUrl, nodes}]"""

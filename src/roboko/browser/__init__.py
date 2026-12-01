@@ -1,3 +1,3 @@
-from .base import AssertionFailed, Page, StepError
+from .base import AssertionFailed, BrowserInspector, Page, StepError
 
-__all__ = ["Page", "StepError", "AssertionFailed"]
+__all__ = ["BrowserInspector", "Page", "StepError", "AssertionFailed"]

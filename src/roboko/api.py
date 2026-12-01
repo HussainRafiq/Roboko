@@ -12,8 +12,8 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import config, services
-from .db import Case, Run, session_scope
+from . import config, services, signoff
+from .db import Case, Defect, Run, Signoff, session_scope
 from .llm import PROVIDERS, LLMError, build_router
 from .reports import ai_summary, project_analytics, render_run_html
 from .runner import create_run, execute_run, select_case_ids
@@ -46,6 +46,22 @@ class CaseIn(BaseModel):
     reset_recording: bool = False
 
 
+class AuditIn(BaseModel):
+    paths: list[str] | None = None
+    viewports: list[str] | None = None
+    headless: bool = True
+    browser: str = "chrome"
+
+
+class SignoffIn(BaseModel):
+    uat_approved_by: str = ""
+    notes: str = ""
+
+
+class DefectIn(BaseModel):
+    status: str
+
+
 class GenerateIn(BaseModel):
     max_cases: int = 20
 
@@ -55,6 +71,9 @@ class RunIn(BaseModel):
     headless: bool = True
     heal: bool = True
     case_ids: list[int] | None = None
+    browser: str = "chrome"
+    viewport: str = ""
+    base_url: str | None = None
     test_type: str | None = None  # e.g. smoke -> quick sanity suite
     priority: str | None = None
 
@@ -166,11 +185,11 @@ def create_app() -> FastAPI:
     # ---- runs and reports
     @app.post("/api/projects/{pid}/runs", status_code=202)
     def start_run(pid: int, body: RunIn):
-        run_id = create_run(pid, body.mode)
+        run_id = create_run(pid, body.mode, browser=body.browser, viewport=body.viewport)
         case_ids = body.case_ids or select_case_ids(pid, test_type=body.test_type, priority=body.priority)
         threading.Thread(
             target=execute_run, args=(run_id,),
-            kwargs={"headless": body.headless, "heal": body.heal, "case_ids": case_ids},
+            kwargs={"headless": body.headless, "heal": body.heal, "case_ids": case_ids, "base_url": body.base_url},
             daemon=True,
         ).start()
         return {"run_id": run_id}
@@ -201,6 +220,64 @@ def create_app() -> FastAPI:
     def analytics(pid: int, s: Session = Depends(get_session)):
         services.get_project(s, pid)
         return project_analytics(s, pid)
+
+    # ---- plan, audits, defects, sign-off
+    @app.get("/api/projects/{pid}/plan")
+    def get_plan(pid: int, s: Session = Depends(get_session)):
+        return services.get_plan(s, pid)
+
+    @app.put("/api/projects/{pid}/plan")
+    def put_plan(pid: int, body: dict, s: Session = Depends(get_session)):
+        return services.update_plan(s, pid, body)
+
+    @app.post("/api/projects/{pid}/plan/generate")
+    def gen_plan(pid: int, s: Session = Depends(get_session)):
+        return services.generate_plan_for_project(s, pid)
+
+    @app.post("/api/projects/{pid}/audit", status_code=202)
+    def start_audit(pid: int, body: AuditIn, s: Session = Depends(get_session)):
+        from .audits import run_audit
+        from .runner import default_page_factory
+
+        services.get_project(s, pid)
+        threading.Thread(
+            target=run_audit,
+            args=(pid, lambda: default_page_factory(body.headless, body.browser), body.paths, body.viewports),
+            daemon=True,
+        ).start()
+        return {"started": True}
+
+    @app.get("/api/projects/{pid}/defects")
+    def defects(pid: int, status: str | None = None, s: Session = Depends(get_session)):
+        q = select(Defect).where(Defect.project_id == pid).order_by(Defect.id.desc())
+        return [services.defect_dict(d) for d in s.scalars(q) if not status or d.status == status]
+
+    @app.put("/api/defects/{did}")
+    def set_defect(did: int, body: DefectIn, s: Session = Depends(get_session)):
+        d = s.get(Defect, did)
+        if d is None:
+            raise LookupError(f"Defect {did} not found")
+        if body.status not in ("open", "closed", "reopened"):
+            raise ValueError("status must be open, closed or reopened")
+        d.status = body.status
+        return services.defect_dict(d)
+
+    @app.get("/api/projects/{pid}/signoff")
+    def get_signoff(pid: int, s: Session = Depends(get_session)):
+        services.get_project(s, pid)
+        return signoff.evaluate(s, pid)
+
+    @app.post("/api/projects/{pid}/signoff", status_code=201)
+    def post_signoff(pid: int, body: SignoffIn, s: Session = Depends(get_session)):
+        services.get_project(s, pid)
+        row = signoff.record(s, pid, uat_approved_by=body.uat_approved_by, notes=body.notes)
+        return {"id": row.id, "decision": row.decision, "criteria": row.criteria}
+
+    @app.get("/api/projects/{pid}/signoffs")
+    def signoffs(pid: int, s: Session = Depends(get_session)):
+        rows = s.scalars(select(Signoff).where(Signoff.project_id == pid).order_by(Signoff.id.desc()))
+        return [{"id": r.id, "decision": r.decision, "uat_approved_by": r.uat_approved_by,
+                 "notes": r.notes, "created_at": r.created_at} for r in rows]
 
     @app.get("/api/projects/{pid}/models")
     def models(pid: int, s: Session = Depends(get_session)):

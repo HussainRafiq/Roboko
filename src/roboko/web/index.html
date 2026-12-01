@@ -38,6 +38,7 @@ const credentials={};if($('n_user').value)credentials.username=$('n_user').value
 const p=await api('/projects',j('POST',{name:$('n_name').value,base_url:$('n_url').value,credentials,llm}));cur=p.id;load()}
 function sel(id){cur=id;load()}
 async function detail(){const provs=await api('/providers');const mdl=await fetch(`/api/projects/${cur}/models`).then(r=>r.json()).then(d=>d.detail?{error:d.detail}:d).catch(()=>({error:'unavailable'}));
+const [dfx,so]=await Promise.all([api(`/projects/${cur}/defects`),api(`/projects/${cur}/signoff`)]);
 const [p,cases,docs,runs,an]=await Promise.all([api('/projects/'+cur),api(`/projects/${cur}/cases`),api(`/projects/${cur}/documents`),api(`/projects/${cur}/runs`),api(`/projects/${cur}/analytics`)]);
 $('detail').innerHTML=`
 <div class="card"><h3>${esc(p.name)} <span class="muted">${esc(p.base_url)}</span></h3>
@@ -59,6 +60,13 @@ ${an.flaky_cases.length?`<p class="skipped">Flaky: ${an.flaky_cases.map(esc).joi
 ${cases.map(c=>{const s=an.cases.find(x=>x.case_id==c.id);return `<tr><td>${esc(c.title)}<div class="muted">${c.steps.map(esc).join(' → ')}</div></td><td>${esc(c.test_type)}</td><td>${esc(c.requirement_ref)}</td><td>${esc(c.priority)}</td><td>${c.recorded?'✓':'–'}</td><td>${s?s.pass_rate+'%':'–'}</td><td><button class="sec" onclick="del(${c.id})">✕</button></td></tr>`}).join('')}</table>
 <div class="row" style="margin-top:8px"><select id="mode" style="width:auto"><option>auto</option><option>explore</option><option>replay</option></select>
 <button onclick="run()">▶ Run tests</button></div></div>
+<div class="card"><b>Release sign-off</b> <span class="${so.decision=='GO'?'passed':'failed'}"><b>${so.decision}</b></span>
+<table>${so.criteria.map(c=>`<tr><td class="${c.ok?'passed':'failed'}">${c.ok?'✓':'✗'}</td><td>${esc(c.name)}</td><td>${esc(c.actual)}</td><td class="muted">${esc(c.target)}</td></tr>`).join('')}</table>
+<div class="row"><input id="uat" style="flex:1" placeholder="UAT approver (client / business user)"><button class="sec" onclick="signoff()">Record decision</button></div></div>
+<div class="card"><b>Defects</b> <span class="muted">${dfx.filter(d=>d.status!='closed').length} open · auto-retested on every run</span>
+<div class="row" style="margin:6px 0"><button class="sec" onclick="audit()">Run audits (a11y · perf · security · UI · responsive)</button>
+<select id="brw" style="width:auto"><option>chrome</option><option>firefox</option><option>edge</option></select></div>
+<table>${dfx.slice(0,25).map(d=>`<tr><td class="${d.status=='closed'?'passed':'failed'}">${d.status}${d.reopen_count?' ×'+d.reopen_count:''}</td><td>${esc(d.severity)}</td><td>${esc(d.category)}</td><td>${esc(d.title)}</td></tr>`).join('')}</table></div>
 <div class="card"><b>Runs</b><table>${runs.map(r=>`<tr><td><a href="/api/runs/${r.id}/report" target="_blank">#${r.id}</a></td><td class="${r.status=='done'?'passed':''}">${r.status}</td><td>${r.mode}</td><td>${r.passed}/${r.total}</td></tr>`).join('')}</table></div>`;
 clearTimeout(timer);if(runs.some(r=>r.status=='running'||r.status=='queued'))timer=setTimeout(load,3000)}
 async function saveLlm(){const models={};for(const [k,id] of [['generate','l_gen'],['agent','l_agent'],['analyze','l_an']])if($(id).value)models[k]=$(id).value;
@@ -66,7 +74,9 @@ const llm={provider:$('l_prov').value,model:$('l_model').value};if(Object.keys(m
 await api('/projects/'+cur,j('PUT',{llm}));detail()}
 async function upload(){const f=$('file').files[0];if(!f)return;const fd=new FormData();fd.append('file',f);await api(`/projects/${cur}/documents`,{method:'POST',body:fd});detail()}
 async function generate(){$('detail').style.opacity=.5;try{await api(`/projects/${cur}/generate`,j('POST',{max_cases:20}))}finally{$('detail').style.opacity=1;detail()}}
-async function run(){await api(`/projects/${cur}/runs`,j('POST',{mode:$('mode').value}));detail()}
+async function run(){await api(`/projects/${cur}/runs`,j('POST',{mode:$('mode').value,browser:$('brw').value}));detail()}
+async function audit(){await api(`/projects/${cur}/audit`,j('POST',{browser:$('brw').value}));alert('Audit started; refresh in a minute.')}
+async function signoff(){await api(`/projects/${cur}/signoff`,j('POST',{uat_approved_by:$('uat').value}));detail()}
 async function del(id){await api('/cases/'+id,{method:'DELETE'});detail()}
 async function aiSummary(){$('ai').textContent='thinking…';$('ai').textContent=(await api(`/projects/${cur}/analytics/ai`,{method:'POST'})).summary}
 init();

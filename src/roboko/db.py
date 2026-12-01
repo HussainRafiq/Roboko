@@ -6,7 +6,7 @@ import datetime as dt
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from sqlalchemy import JSON, Boolean, Float, ForeignKey, String, Text, create_engine
+from sqlalchemy import JSON, Boolean, Float, ForeignKey, Integer, String, Text, create_engine
 from sqlalchemy.orm import (
     DeclarativeBase,
     Mapped,
@@ -35,6 +35,8 @@ class Project(Base):
     description: Mapped[str] = mapped_column(Text, default="")
     credentials: Mapped[dict] = mapped_column(JSON, default=dict)  # app-under-test logins
     llm: Mapped[dict] = mapped_column(JSON, default=dict)  # per-project LLM override
+    plan: Mapped[dict] = mapped_column(JSON, default=dict)  # scope, browsers, targets, criteria
+    plan_doc: Mapped[str] = mapped_column(Text, default="")  # generated test plan (markdown)
     created_at: Mapped[dt.datetime] = mapped_column(default=utcnow)
 
     documents: Mapped[list[Document]] = relationship(cascade="all, delete-orphan")
@@ -83,6 +85,9 @@ class Run(Base):
     started_at: Mapped[dt.datetime] = mapped_column(default=utcnow)
     finished_at: Mapped[dt.datetime | None] = mapped_column(nullable=True)
     error: Mapped[str] = mapped_column(Text, default="")
+    browser: Mapped[str] = mapped_column(String(20), default="chrome")
+    viewport: Mapped[str] = mapped_column(String(20), default="")  # e.g. 390x844 (responsive runs)
+    summary: Mapped[dict] = mapped_column(JSON, default=dict)  # audit runs: findings by category
 
     results: Mapped[list[Result]] = relationship(cascade="all, delete-orphan", order_by="Result.id")
 
@@ -102,6 +107,38 @@ class Result(Base):
     created_at: Mapped[dt.datetime] = mapped_column(default=utcnow)
 
     case: Mapped[Case] = relationship(viewonly=True)
+
+
+class Defect(Base):
+    """A tracked bug with a lifecycle: open -> closed (auto-retest passed) -> reopened."""
+
+    __tablename__ = "defects"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"))
+    case_id: Mapped[int | None] = mapped_column(ForeignKey("cases.id"), nullable=True)
+    source: Mapped[str] = mapped_column(String(20), default="test")  # test | audit
+    category: Mapped[str] = mapped_column(String(30), default="functional")
+    title: Mapped[str] = mapped_column(String(300))
+    severity: Mapped[str] = mapped_column(String(20), default="minor")  # critical|major|minor|trivial
+    status: Mapped[str] = mapped_column(String(20), default="open")  # open | closed | reopened
+    fingerprint: Mapped[str] = mapped_column(String(400), index=True)
+    report: Mapped[dict] = mapped_column(JSON, default=dict)
+    reopen_count: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[dt.datetime] = mapped_column(default=utcnow)
+    closed_at: Mapped[dt.datetime | None] = mapped_column(nullable=True)
+
+
+class Signoff(Base):
+    """A go/no-go release decision with the exit criteria evidence behind it."""
+
+    __tablename__ = "signoffs"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"))
+    decision: Mapped[str] = mapped_column(String(10))  # GO | NO-GO
+    criteria: Mapped[list] = mapped_column(JSON, default=list)
+    uat_approved_by: Mapped[str] = mapped_column(String(200), default="")
+    notes: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[dt.datetime] = mapped_column(default=utcnow)
 
 
 _factories: dict[str, sessionmaker] = {}
