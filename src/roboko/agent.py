@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from .brain import builtin_values
 from .browser import AssertionFailed, Page, StepError
 from .browser.locators import accessible_name, build_locators, implicit_role
 from .executor import describe, execute
@@ -28,7 +29,7 @@ Actions:
 {"action":"assert_text","text":"text that must be visible"}
 {"action":"assert_url","text":"substring of the URL"}
 {"action":"done","verdict":"pass|fail","message":"short reason"}
-Rules: do the minimum steps needed; before verdict "pass" add at least one assert_text/assert_url \
+Rules: perform every action the test steps ask for once, even if the screen already looks that way (select the \nrequested view or option anyway), and never repeat it. Do the minimum steps needed; before verdict "pass" add at least one assert_text/assert_url \
 that proves the expected result; use verdict "fail" if the app clearly misbehaves or the goal is impossible; \
 never leave the application under test and NEVER invent URLs or paths: navigate only to a URL stated in the
 test case or shown as a link on the page. If the page looks empty or is still loading, use {"action":"wait"}."""
@@ -59,6 +60,8 @@ def _render(snap: dict) -> str:
             bits.append(f"type={e['type']}")
         if e.get("placeholder") and e["placeholder"] != name:
             bits.append(f'placeholder="{e["placeholder"]}"')
+        if e.get("selected"):
+            bits.append("SELECTED")
         if e.get("disabled"):
             bits.append("DISABLED")
         lines.append(" ".join(bits))
@@ -72,7 +75,13 @@ def _prompt(case: dict, secrets: dict, history: list[str], snap: dict, data: dic
     pre = "; ".join(case.get("preconditions") or []) or "(none)"
     merged = {**(case.get("test_data") or {}), **(data or {})}
     values = ", ".join("{{" + k + "}}=" + str(v) for k, v in merged.items()) or "(none)"
-    return (
+    extra = ""
+    if case.get("checks"):
+        extra += "\nPROVE ALL OF THESE before done/pass:\n" + "\n".join(f"- {c}" for c in case["checks"])
+    if case.get("knowledge"):
+        extra += ("\nROUTES THAT WORKED EARLIER in this application (reuse them):\n"
+                  + "\n".join(f"- {r}" for r in case["knowledge"]))
+    return extra.lstrip("\n") + ("\n\n" if extra else "") + (
         f"TEST CASE: {case['title']} [{case.get('test_type', 'functional')}]\n"
         f"{case.get('description', '')}\nPreconditions: {pre}\n"
         f"Test data (type the {{{{placeholder}}}}, never the literal value): {values}\nSteps:\n{steps}\n"
@@ -113,6 +122,7 @@ def explore(
     errors = 0
     verified: set[tuple] = set()  # assertions that already held
     repeats = 0
+    clicks: list = []  # recent click targets, to notice a stuck loop
     system = SYSTEM + (VISION_ADDENDUM if vision else "")
     values = {**credentials, **(data or {})}
 
@@ -178,6 +188,22 @@ def explore(
                 step["locators"] = build_locators(element)
                 step["hint"] = {"role": implicit_role(element), "name": accessible_name(element),
                                 "tag": element.get("tag", "")}  # lets replay self-heal locally
+                # Clicking the data value itself ("Week"): record {{view}}, so other rows click theirs.
+                key = next((k for k, v in (data or {}).items() if k not in builtin_values()
+                            and str(v).lower() == accessible_name(element).lower()), None)
+                if key and implicit_role(element):
+                    placeholder = "{{" + key + "}}"
+                    step["locators"] = [{"by": "role", "role": implicit_role(element), "name": placeholder}]
+                    step.pop("hint")
+            if kind in ("click", "click_xy"):
+                clicks.append((element or {}).get("label") or (step.get("x"), step.get("y"), idx))
+                if len(clicks) >= 4 and len(set(clicks[-4:])) == 1:
+                    history.append(f"{len(history) + 1}. STUCK: you clicked the same thing 4 times. Check whether the "
+                                   "goal is already reached (assert it or finish), or try something different.")
+                if len(clicks) >= 7 and len(set(clicks[-7:])) == 1:
+                    break
+            else:
+                clicks.clear()
             if kind.startswith("assert"):
                 key = (kind, step.get("text"))
                 if key in verified:  # the agent is re-checking something that already holds

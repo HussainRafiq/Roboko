@@ -7,12 +7,14 @@ api (backend calls, no UI). Add one with `@register_approach`.
 
 from __future__ import annotations
 
+import json
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from .agent import Outcome, explore
 from .api_runner import run_api_spec
+from .brain import builtin_values
 from .browser import Page
 from .keywords import KeywordError, parse_keywords
 from .llm import LLMClient, LLMError
@@ -55,6 +57,14 @@ def _error(message: str) -> Outcome:
     return Outcome("error", message, failure_type="test_issue")
 
 
+def _unused_data(recording: dict, data: dict) -> list[str]:
+    """Row values that differ from the recorded row but appear nowhere in the script."""
+    source, builtins = recording.get("row") or {}, builtin_values()
+    script = json.dumps(recording.get("steps", []))
+    return ["{{" + k + "}}" for k, v in data.items()
+            if k not in builtins and source.get(k) != v and "{{" + k + "}}" not in script]
+
+
 @register_approach
 class ReplayApproach(Approach):
     name = "replay"
@@ -63,8 +73,18 @@ class ReplayApproach(Approach):
     def run(self, ctx):
         if not ctx.recording:
             return _error("No recording to replay yet.")
-        return replay(ctx.page, ctx.recording, base_url=ctx.base_url, credentials=ctx.credentials,
-                      recorder=ctx.new_recorder(), data=ctx.data)
+        unused = _unused_data(ctx.recording, ctx.data)
+        if unused:  # replaying it would "pass" without ever testing this row
+            return _error(f"The recording never uses {', '.join(unused)}, so it cannot test this data row.")
+        out = replay(ctx.page, ctx.recording, base_url=ctx.base_url, credentials=ctx.credentials,
+                     recorder=ctx.new_recorder(), data=ctx.data)
+        source = ctx.recording.get("row")
+        if (out.failure_type == "product_defect" and source
+                and any(ctx.data.get(k) != v for k, v in source.items())):
+            # its assertions may describe the other row's screen: not evidence of a bug yet
+            out.failure_type = "test_issue"
+            out.message = f"Recording made for {source} does not fit this data row: {out.message}"
+        return out
 
 
 @register_approach

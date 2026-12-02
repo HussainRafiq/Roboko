@@ -32,6 +32,7 @@ DEFAULT_PLAN: dict = {
         "required_audits": ["accessibility", "performance", "security", "ui"], "require_uat": False,
     },
     "risks": [],
+    "allow_data_changes": False,  # tests that create/edit/delete need this
     "approaches": {"vision_fallback": True, "second_opinion": True},  # escalate to screenshot-based AI when DOM AI is stuck
 }
 

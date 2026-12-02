@@ -49,7 +49,10 @@ const nameOf = e => {
   if (t === 'input' && ['submit', 'button', 'reset'].includes(ty)) return (e.value || '').trim();
   if (['a', 'button', 'summary'].includes(t) || ['button', 'link', 'tab', 'menuitem'].includes(e.getAttribute('role')))
     return (e.innerText || '').trim().replace(/\s+/g, ' ');
-  return (e.getAttribute('placeholder') || e.getAttribute('title') || e.getAttribute('name') || '').trim();
+  const hint = (e.getAttribute('placeholder') || e.getAttribute('title') || e.getAttribute('name') || '').trim();
+  if (hint || t === 'input' || t === 'textarea' || t === 'select') return hint;
+  // segmented buttons, chips and Flutter nodes often carry their label only as inner text
+  return (e.innerText || e.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 120);
 };
 """
 
@@ -71,6 +74,7 @@ for (const e of document.querySelectorAll(SEL)) {
   const type = (e.getAttribute('type') || '').toLowerCase();
   out.push({ i, tag: e.tagName.toLowerCase(), type, role: roleOf(e), label: nameOf(e),
     text: (e.innerText || (type === 'password' ? '' : e.value) || '').trim().replace(/\\s+/g, ' ').slice(0, 80),
+    selected: ['aria-selected','aria-checked','aria-pressed','aria-current'].some(a => e.getAttribute(a) === 'true'),
     name: e.getAttribute('name') || '', id: e.id || '', placeholder: e.getAttribute('placeholder') || '',
     aria: e.getAttribute('aria-label') || '', testid: e.getAttribute('data-testid') || '',
     href: e.tagName === 'A' ? (e.getAttribute('href') || '') : '', disabled: !!e.disabled });

@@ -190,6 +190,24 @@ def strategy(project: str):
             typer.echo(f"{c.title[:50]:50} {explain(services.case_dict(c), c.recording is not None)}")
 
 
+@app.command()
+def autopilot(project: str, max_cases: int = 20):
+    """Do the whole job: plan and write cases if needed, test, audit, decide GO / NO-GO."""
+    from .autopilot import autopilot as run_autopilot
+
+    with session_scope() as s:
+        pid = _pid(s, project)
+    run_autopilot(pid, say=typer.echo, max_cases=max_cases)
+
+
+@app.command("allow-data-changes")
+def allow_data_changes(project: str, off: bool = False):
+    """Permit tests that create/edit/delete data (use a test account or staging)."""
+    with session_scope() as s:
+        services.update_plan(s, _pid(s, project), {"allow_data_changes": not off})
+        typer.echo(f"Data-changing tests {'blocked' if off else 'allowed'}")
+
+
 @app.command("set-llm")
 def set_llm(project: str, provider: str = "", model: str = "", generate: str = "",
             agent: str = "", analyze: str = "", base_url: str = ""):

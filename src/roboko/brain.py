@@ -1,0 +1,111 @@
+"""The tester's judgement: think before testing, verify after, and remember what was learned.
+
+design  - what would prove this case, and does running it change data?
+judge   - an independent look at the final screen, so one agent's opinion is never the verdict
+memory  - routes that worked, reused so later cases do not rediscover the app
+dates   - {{today}}-style values, so recordings do not expire next month
+
+State lives in the project's `plan` JSON, so no database migration is needed.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import hashlib
+import json
+
+from .browser import Page
+from .llm import LLMClient, LLMError, extract_json
+
+DESIGN_SYSTEM = """You are a senior manual web tester preparing ONE test case before executing it.
+Reply with JSON: {"checks":[str],"changes_data":bool,"reason":str}.
+checks: 1-4 concrete, observable things that must be true on screen for this case to PASS. Check the
+behaviour itself (which view or item is selected or highlighted, what value is shown), not merely that a
+label exists somewhere. Use {{today}}, {{today_day}}, {{month_year}} instead of literal current dates.
+changes_data: true if executing it creates, edits, deletes, sends, books, approves, pays or otherwise
+changes anything stored by the application (signing in and navigating do not count). If unsure, true."""
+
+JUDGE_SYSTEM = """You are a strict, independent test reviewer. You did not run the test. Judge ONLY from the
+screenshot and page text of the final state. Reply with JSON:
+{"verdict":"pass"|"fail"|"unclear","evidence":str}.
+pass: every check is visibly satisfied. fail: the application visibly violates a check.
+unclear: the evidence does not show it either way, or the test appears to be on the wrong screen,
+still loading, or blocked by a popup. Never give the benefit of the doubt."""
+
+MEMORY_ROUTES = 6
+
+
+def builtin_values(now: dt.datetime | None = None) -> dict[str, str]:
+    now = now or dt.datetime.now()
+    tomorrow = now + dt.timedelta(days=1)
+    return {
+        "today": now.strftime("%Y-%m-%d"),
+        "today_day": str(now.day),
+        "tomorrow": tomorrow.strftime("%Y-%m-%d"),
+        "month_year": now.strftime("%B %Y"),
+        "year": str(now.year),
+    }
+
+
+def templatize(recording: dict, values: dict[str, str] | None = None) -> dict:
+    """Swap literal current dates in recorded assertions for placeholders."""
+    values = values or builtin_values()
+    steps = []
+    for step in recording["steps"]:
+        if step["action"].startswith("assert") and step.get("text"):
+            text = step["text"]
+            for key in ("month_year", "today", "tomorrow"):
+                text = text.replace(values[key], "{{" + key + "}}")
+            step = {**step, "text": text}
+        steps.append(step)
+    return {**recording, "steps": steps}
+
+
+def _fingerprint(case: dict) -> str:
+    body = json.dumps([case.get(k) for k in ("title", "steps", "expected", "preconditions")])
+    return hashlib.sha1(body.encode()).hexdigest()[:12]
+
+
+def design_case(client: LLMClient, case: dict, cache: dict) -> dict | None:
+    """Cached per case content. Returns None if the model could not produce a usable design."""
+    key = _fingerprint(case)
+    if key in cache:
+        return cache[key]
+    prompt = json.dumps({k: case.get(k) for k in
+                         ("title", "description", "preconditions", "steps", "expected", "test_type")})
+    try:
+        data = extract_json(client.complete(DESIGN_SYSTEM, prompt, json_mode=True, max_tokens=1500))
+        checks = [str(c) for c in data["checks"] if str(c).strip()]
+        design = {"checks": checks[:4], "changes_data": data.get("changes_data") is not False,
+                  "reason": str(data.get("reason", ""))}
+    except (LLMError, KeyError, TypeError, AttributeError):
+        return None
+    cache[key] = design
+    return design
+
+
+def judge(client: LLMClient, page: Page, case: dict, checks: list[str]) -> tuple[str, str]:
+    """('pass'|'fail'|'unclear', evidence) about the page as it is now."""
+    try:
+        text = " ".join(page.visible_text().split())[:3000]
+        prompt = (f"Test case: {case['title']}\nExpected: {case.get('expected', '')}\nChecks:\n"
+                  + "\n".join(f"- {c}" for c in checks) + f"\n\nVisible page text:\n{text}")
+        reply = client.complete(JUDGE_SYSTEM, prompt, json_mode=True, max_tokens=1500,
+                                images=[page.screenshot_png()])
+        data = extract_json(reply)
+        verdict = str(data.get("verdict", "unclear")).lower()
+        return (verdict if verdict in ("pass", "fail") else "unclear"), str(data.get("evidence", ""))[:400]
+    except Exception as exc:  # a reviewer that cannot look must not decide
+        return "unclear", f"Reviewer unavailable: {type(exc).__name__}"
+
+
+def routes(plan: dict) -> list[str]:
+    """What worked before, newest last: handed to the agent as app knowledge."""
+    return [f"{title}: {' > '.join(steps)}" for title, steps in
+            list((plan.get("memory") or {}).items())[-MEMORY_ROUTES:]]
+
+
+def remember(memory: dict, title: str, step_descriptions: list[str]) -> dict:
+    memory = {k: v for k, v in memory.items() if k != title}
+    memory[title] = step_descriptions[:15]
+    return dict(list(memory.items())[-20:])

@@ -29,7 +29,9 @@ def _poll(predicate, timeout: float) -> bool:
 
 def execute(page: Page, step: dict, *, base_url: str, credentials: dict, idx: int | None = None):
     action = step["action"]
-    target = {"idx": idx, "locators": step.get("locators", [])}
+    locators = [{k: substitute(v, credentials) if k in ("name", "value") else v for k, v in loc.items()}
+                for loc in step.get("locators", [])]
+    target = {"idx": idx, "locators": locators}
     text = substitute(step.get("text", ""), credentials)
 
     if action == "navigate":
@@ -67,7 +69,7 @@ def describe(step: dict, element: dict | None = None) -> str:
     a = step["action"]
     label = ""
     if element:
-        label = f' [{element.get("tag")}] "{element.get("text") or element.get("name") or element.get("placeholder") or ""}"'
+        label = f' [{element.get("tag")}] "{element.get("label") or element.get("text") or element.get("name") or element.get("placeholder") or ""}"'
     if a in ("type", "select", "assert_text", "assert_url", "assert_title"):
         return f'{a}{label} "{step.get("text", "")}"'
     if a == "navigate":

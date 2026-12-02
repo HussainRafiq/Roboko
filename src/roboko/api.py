@@ -350,6 +350,14 @@ def create_app() -> FastAPI:
         threading.Thread(target=work, daemon=True).start()
         return {"started": True}
 
+    @app.post("/api/projects/{pid}/autopilot", status_code=202)
+    def start_autopilot(pid: int, s: Session = Depends(get_session)):
+        from .autopilot import autopilot
+
+        services.get_project(s, pid)
+        threading.Thread(target=autopilot, args=(pid,), daemon=True).start()
+        return {"started": True}
+
     @app.get("/api/projects/{pid}/models")
     def models(pid: int, s: Session = Depends(get_session)):
         """Which model each process step (generate / agent / analyze) will use."""

@@ -7,12 +7,13 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from . import config
+from . import brain, config
 from .agent import Outcome
 from .approaches import APPROACHES, CaseContext
 from .browser import Page
 from .db import Case, Project, Result, Run, session_scope, utcnow
 from .defects import build_defect, sync_test_defect
+from .executor import substitute
 from .llm import LLMClient, LLMRouter, build_router, resolve
 from .plan import merged_plan
 from .recording import StepRecorder
@@ -46,6 +47,7 @@ def default_page_factory(headless: bool = True, browser: str = "chrome", viewpor
 class RunnerDeps:
     page_factory: Callable[[], Page]
     client_factory: Callable[[dict], LLMClient | LLMRouter] = build_router
+    use_brain: bool = False  # think first, verify after, remember (costs extra model calls)
 
 
 def create_run(project_id: int, mode: str = "auto", *, browser: str = "chrome", viewport: str = "") -> int:
@@ -82,6 +84,7 @@ def select_case_ids(project_id: int, *, test_type: str | None = None,
 
 def _run_row(page: Page, case: Case, project: Project, run: Run, deps: RunnerDeps, heal: bool,
              target_url: str, row: dict, clients: dict, row_no: int = 0) -> tuple[Outcome, str, str]:
+    """One data row through the approach ladder, with the tester's judgement around it."""
     """Run one data row through the approach ladder. Returns (outcome, approach, mode)."""
     plan = merged_plan(project.plan)
     creds = {**(project.credentials or {}), **plan["roles"].get((case.test_data or {}).get("role", ""), {})}
@@ -94,6 +97,19 @@ def _run_row(page: Page, case: Case, project: Project, run: Run, deps: RunnerDep
     def get_client(role: str) -> LLMClient:
         clients.setdefault("router", deps.client_factory(project.llm or {}))
         return resolve(clients["router"], role)
+
+    design = None
+    if deps.use_brain and case_info.get("approach") != "api":
+        cache = dict(plan.get("designs") or {})
+        design = brain.design_case(get_client("generate"), case_info, cache)
+        project.plan = {**(project.plan or {}), "designs": cache}
+        if not plan.get("allow_data_changes") and (design is None or design["changes_data"]):
+            why = design["reason"] if design else "could not tell whether it changes data"
+            return (Outcome("skipped", f"Not run: it may change data in the application ({why}). Allow data "
+                            "changes for this project (use a test account) to run it."), "", "skipped")
+        case_info["checks"] = design["checks"] if design else []
+        case_info["knowledge"] = brain.routes(plan)
+    row = {**brain.builtin_values(), **row}
 
     folder = f"case_{case.id}" + (f"_row{row_no}" if row_no else "")  # data rows keep their own evidence
     shot_dir = config.data_dir() / "runs" / str(run.id) / folder
@@ -118,8 +134,30 @@ def _run_row(page: Page, case: Case, project: Project, run: Run, deps: RunnerDep
             break
         if attempt + 1 < len(names):  # escalate; remember why
             outcome.message = f"{name}: {outcome.message}"
+    if design and design["checks"] and outcome.status in ("passed", "failed") and used != "replay":
+        outcome = _review(get_client("vision"), page, case_info, design["checks"], outcome, row)
+    elif (design and design["checks"] and used == "replay"
+          and (outcome.failure_type == "product_defect" or (row_no and outcome.status == "passed"))):
+        outcome = _review(get_client("vision"), page, case_info, design["checks"], outcome, row)
+    if deps.use_brain and outcome.status == "passed" and outcome.recording and used.startswith("agent"):
+        outcome.recording = brain.templatize(outcome.recording, row)
+        memory = brain.remember(dict((project.plan or {}).get("memory") or {}), case.title,
+                                [log.description for log in outcome.logs if log.status == "passed"])
+        project.plan = {**(project.plan or {}), "memory": memory}
     mode = "heal" if names.index(used) > 0 and names[0] in ("replay", "keyword") else MODE_OF[used]
     return outcome, used, mode
+
+
+def _review(client: LLMClient, page: Page, case: dict, checks: list[str], outcome: Outcome,
+            values: dict) -> Outcome:
+    """A verdict stands only if an independent reviewer agrees; otherwise a human should look."""
+    verdict, evidence = brain.judge(client, page, case, [substitute(c, values) for c in checks])
+    agreed = (outcome.status == "passed" and verdict == "pass") or (outcome.status == "failed" and verdict == "fail")
+    if agreed:
+        outcome.message = f"{outcome.message} | Reviewer agrees: {evidence}"
+        return outcome
+    return Outcome("inconclusive", f"Needs human review: tester said {outcome.status}, reviewer said {verdict}. "
+                   f"{evidence} | Tester: {outcome.message}", outcome.logs, failure_type="needs_review")
 
 
 def execute_run(run_id: int, deps: RunnerDeps | None = None, *, headless: bool = True,
@@ -129,7 +167,8 @@ def execute_run(run_id: int, deps: RunnerDeps | None = None, *, headless: bool =
     with session_scope() as s:
         run = s.get(Run, run_id)
         browser, viewport = run.browser, run.viewport
-    deps = deps or RunnerDeps(page_factory=lambda: default_page_factory(headless, browser, viewport))
+    deps = deps or RunnerDeps(page_factory=lambda: default_page_factory(headless, browser, viewport),
+                              use_brain=True)
     with session_scope() as s:
         run = s.get(Run, run_id)
         run.status, run.started_at = "running", utcnow()
@@ -160,7 +199,8 @@ def execute_run(run_id: int, deps: RunnerDeps | None = None, *, headless: bool =
                             used, mode = "", "explore"
                         break
                     if outcome.status == "passed" and outcome.recording and used in SAVES_RECORDING:
-                        case.recording = outcome.recording
+                        from_row = row and used.startswith("agent")  # note which data row taught us this
+                        case.recording = {**outcome.recording, "row": row} if from_row else outcome.recording
                     report = build_defect(_case_dict(case), outcome, target_url)
                     if report and label:
                         report["title"] = f"{report['title']} [data: {label}]"[:300]

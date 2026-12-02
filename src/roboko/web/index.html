@@ -37,7 +37,7 @@ table{width:100%;border-collapse:collapse}th{font-size:12px;color:var(--mut);tex
 td,th{padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}tr.click{cursor:pointer}tr.click:hover{background:var(--soft)}
 .badge{display:inline-block;padding:1px 8px;border-radius:99px;font-size:12px;font-weight:600;background:var(--soft)}
 .passed,.done,.closed,.GO,.ok{color:var(--ok)}.failed,.error,.open,.reopened,.NO-GO,.critical,.major,.bad{color:var(--bad)}
-.running,.queued{color:var(--info)}.skipped,.minor,.warn{color:var(--warn)}.trivial{color:var(--mut)}
+.running,.queued{color:var(--info)}.inconclusive{color:var(--warn)}.skipped,.minor,.warn{color:var(--warn)}.trivial{color:var(--mut)}
 .pill{background:var(--soft);padding:1px 7px;border-radius:6px;font-size:12px}
 pre{background:var(--soft);padding:10px;border-radius:8px;overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:12.5px;margin:6px 0}
 .modal-bg{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-start;justify-content:center;padding:4vh 12px;z-index:20;overflow:auto}
@@ -122,7 +122,7 @@ async function render() {
   if (!p) { put('#main', h`<div class="card empty"><h3>Welcome to Roboko</h3>Create a project (the web app you want to test), upload its requirements, and let the AI plan, test, audit and sign off.<br><br><button class="pri" onclick="newProject()">Create your first project</button></div>`); return }
   S.p = p;
   put('#main', h`<div class="row" style="margin-bottom:10px"><div class="grow"><h2 style="margin:0">${p.name}</h2><span class="mut">${p.base_url || 'no URL set'}</span> <span class="mut sm">· ${p.llm.provider || 'default LLM'} ${p.llm.model || ''}</span></div>
-    <button onclick="quickRun()">▶ Run tests</button><button onclick="quickAudit()">🔍 Run audits</button></div>
+    <button class="pri" onclick="startAutopilot(this)">🧠 Autopilot</button><button onclick="quickRun()">▶ Run tests</button><button onclick="quickAudit()">🔍 Run audits</button></div>
     <div class="tabs">${TABS.map(([k, n]) => h`<a class="${k === S.tab ? 'on' : ''}" href="#/p/${p.id}/${k}">${n}</a>`)}</div><div id="tab"><div class="empty"><span class="spin"></span></div></div>`);
   try { await PAGES[S.tab](p) } catch (e) { console.error(e) }
 }
@@ -144,6 +144,7 @@ async function newProject() {
     await loadProjects(); location.hash = `#/p/${p.id}`;
   }, 'Create project');
 }
+const startAutopilot = b => busy(b, async () => { await api(`/projects/${S.pid}/autopilot`, { method: 'POST' }); toast('Autopilot started: watch the Runs tab'); location.hash = `#/p/${S.pid}/runs` });
 const quickRun = () => { location.hash = `#/p/${S.pid}/runs` };
 const quickAudit = () => { location.hash = `#/p/${S.pid}/quality` };
 
@@ -196,6 +197,7 @@ async function tabPlan(p) {
       <label class="chk"><input type="checkbox" id="ec-hi" ${ec.all_high_priority_pass ? 'checked' : ''}>all high-priority cases must pass</label>
       <label class="chk"><input type="checkbox" id="ec-uat" ${ec.require_uat ? 'checked' : ''}>require UAT approval</label>
       <label>Required audits</label>${['accessibility', 'performance', 'security', 'ui'].map(a => h`<label class="chk"><input type="checkbox" name="ec-aud" value="${a}" ${ec.required_audits.includes(a) ? 'checked' : ''}>${a}</label>`)}
+      <label class="chk"><input type="checkbox" id="ap-data" ${pl.allow_data_changes ? 'checked' : ''}>allow tests that change data (test account only)</label>
       <label class="chk"><input type="checkbox" id="ap-vis" ${(pl.approaches || {}).vision_fallback !== false ? 'checked' : ''}>AI may escalate to screenshot (vision) when stuck</label></div></div>
       <button class="pri" onclick="savePlan()">Save plan</button></div>
     ${plan.document ? h`<div class="card"><h3>Plan document</h3><pre>${plan.document}</pre></div>` : ''}`);
@@ -208,7 +210,7 @@ async function savePlan() {
     browsers: checked('pl-b'), viewports: checked('pl-v'), perf_targets: { load_ms: num('#pf-load'), ttfb_ms: num('#pf-ttfb'), page_kb: num('#pf-kb') },
     exit_criteria: { min_pass_rate: num('#ec-pass'), min_executed_pct: num('#ec-exec'), max_open_critical: num('#ec-crit'), max_open_major: num('#ec-maj'),
       all_high_priority_pass: $('#ec-hi').checked, require_uat: $('#ec-uat').checked, required_audits: checked('ec-aud') },
-    approaches: { vision_fallback: $('#ap-vis').checked } } });
+    approaches: { vision_fallback: $('#ap-vis').checked }, allow_data_changes: $('#ap-data').checked } });
   toast('Plan saved'); refresh();
 }
 async function upload() { for (const f of $('#upl').files) { const fd = new FormData(); fd.append('file', f); await api(`/projects/${S.pid}/documents`, { method: 'POST', body: fd }) } toast('Uploaded'); refresh() }
