@@ -2,7 +2,7 @@
 services:
   roboko:
     build: .
-    ports: ["8000:8000"]
+    ports: ["127.0.0.1:8000:8000"]  # local only: the UI has no login
     env_file:
       - path: .env
         required: false

@@ -32,6 +32,7 @@ DEFAULT_PLAN: dict = {
         "required_audits": ["accessibility", "performance", "security", "ui"], "require_uat": False,
     },
     "risks": [],
+    "lessons": [],  # learned from runs and from your corrections
     "test_prefix": "ROBOKO TEST",  # only records with this title prefix may be deleted
     "cleanup": True,  # delete test records after a data-changing case
     "guide": "",  # standing instructions for the AI tester (workspace to use, things to avoid, ...)

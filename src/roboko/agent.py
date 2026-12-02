@@ -102,6 +102,9 @@ def _prompt(case: dict, secrets: dict, history: list[str], snap: dict, data: dic
     merged = {**(case.get("test_data") or {}), **(data or {})}
     values = ", ".join("{{" + k + "}}=" + str(v) for k, v in merged.items()) or "(none)"
     extra = ""
+    if case.get("lessons"):
+        extra += ("LESSONS LEARNED ON THIS APPLICATION (apply them):\n"
+                  + "".join(f"- {x}\n" for x in case["lessons"]))
     if case.get("guide"):
         extra += f"PROJECT GUIDE (always follow it, before the test case):\n{case['guide']}\n"
     if case.get("checks"):

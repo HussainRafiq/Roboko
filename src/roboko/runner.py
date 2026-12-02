@@ -7,7 +7,7 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from . import brain, config
+from . import brain, config, learning
 from .agent import Outcome
 from .approaches import APPROACHES, CaseContext
 from .browser import Page
@@ -107,6 +107,8 @@ def _run_row(page: Page, case: Case, project: Project, run: Run, deps: RunnerDep
     creds = {**{k: str(v) for k, v in (case.test_data or {}).items()}, **creds}
     case_info = _case_dict(case)
     case_info["guide"] = (plan.get("guide") or "").strip()
+    if deps.use_brain:
+        case_info["lessons"] = learning.relevant(plan.get("lessons") or [], case_info)
     names = ladder(case_info, mode=run.mode, heal=heal, has_recording=bool(case.recording),
                    vision_fallback=plan.get("approaches", {}).get("vision_fallback", True))
     if not names:
@@ -181,6 +183,12 @@ def _run_row(page: Page, case: Case, project: Project, run: Run, deps: RunnerDep
         note = clean_up(page, get_client("agent"), case_info, base_url=target_url, credentials=creds,
                         prefix=prefix, shot_dir=shot_dir / "cleanup", rel=f"{rel}/cleanup")
         outcome.message = f"{outcome.message} | {note}"
+    if deps.use_brain and used.startswith("agent"):  # learn from what the AI just did
+        lessons = list((project.plan or {}).get("lessons") or [])
+        if outcome.status in ("passed", "failed", "error"):
+            lessons = learning.reward(lessons, case_info.get("lessons", []), outcome.status == "passed")
+        new = learning.reflect(get_client("analyze"), case_info, outcome.status, outcome.message, outcome.logs)
+        project.plan = {**(project.plan or {}), "lessons": learning.add(lessons, new, case=case.title)}
     mode = "heal" if names.index(used) > 0 and names[0] in ("replay", "keyword") else MODE_OF[used]
     return outcome, used, mode
 

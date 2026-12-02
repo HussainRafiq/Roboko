@@ -1,0 +1,35 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug, triage]
+body:
+  - type: markdown
+    attributes:
+      value: "Remove passwords, API keys, private URLs and private screenshots. Security problems: see SECURITY.md."
+  - type: textarea
+    id: what
+    attributes:
+      label: "What happened, and what did you expect?"
+    validations: { required: true }
+  - type: textarea
+    id: steps
+    attributes:
+      label: "Steps to reproduce"
+      description: "Commands or UI actions. A public sample site helps a lot."
+    validations: { required: true }
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options: [setup, web UI, CLI or API, test generation, AI agent, replay, verdicts or learning, audits, reports, models, other]
+    validations: { required: true }
+  - type: input
+    id: env
+    attributes:
+      label: "Environment"
+      placeholder: "OS, Python, browser, provider and model, commit"
+    validations: { required: true }
+  - type: textarea
+    id: logs
+    attributes:
+      label: "Logs or error"
+      render: "text"

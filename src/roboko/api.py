@@ -17,6 +17,7 @@ from .db import Case, Defect, Run, Signoff, session_scope
 from .llm import PROVIDERS, LLMError, build_router
 from .reports import ai_summary, project_analytics, render_run_html
 from .runner import create_run, execute_run, select_case_ids
+from .security import protect
 
 
 def get_session():
@@ -84,7 +85,11 @@ class RunIn(BaseModel):
 
 def create_app() -> FastAPI:
     app = FastAPI(title="Roboko", version="0.1.0")
-    app.mount("/artifacts", StaticFiles(directory=config.data_dir()), name="artifacts")
+    # only run evidence is public: never the data folder itself (it holds the database)
+    runs_dir = config.data_dir() / "runs"
+    runs_dir.mkdir(parents=True, exist_ok=True)
+    app.mount("/artifacts/runs", StaticFiles(directory=runs_dir), name="artifacts")
+    protect(app)
 
     @app.exception_handler(LookupError)
     async def _nf(_, exc):
@@ -237,7 +242,7 @@ def create_app() -> FastAPI:
         return {"id": run.id, "status": run.status, "mode": run.mode, "error": run.error,
                 "browser": run.browser, "viewport": run.viewport, "summary": run.summary,
                 "started_at": run.started_at, "finished_at": run.finished_at,
-                "results": [{"case_id": r.case_id, "title": r.case.title, "status": r.status,
+                "results": [{"id": r.id, "case_id": r.case_id, "title": r.case.title, "status": r.status,
                              "approach": r.approach, "dataset": r.dataset, "mode": r.mode, "duration": r.duration, "message": r.message,
                              "failure_type": r.failure_type, "defect": r.defect,
                              "steps": r.steps} for r in run.results]}
@@ -358,6 +363,14 @@ def create_app() -> FastAPI:
         services.get_project(s, pid)
         threading.Thread(target=autopilot, args=(pid,), daemon=True).start()
         return {"started": True}
+
+    @app.post("/api/results/{rid}/feedback")
+    def feedback(rid: int, body: dict, s: Session = Depends(get_session)):
+        return services.give_feedback(s, rid, body.get("verdict", ""), body.get("note", ""))
+
+    @app.get("/api/projects/{pid}/lessons")
+    def lessons(pid: int, s: Session = Depends(get_session)):
+        return services.get_plan(s, pid)["plan"]["lessons"]
 
     @app.get("/api/projects/{pid}/models")
     def models(pid: int, s: Session = Depends(get_session)):

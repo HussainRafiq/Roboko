@@ -3,7 +3,7 @@ FROM python:3.12-slim
 # Chromium + driver so Selenium works out of the box in the container
 RUN apt-get update && apt-get install -y --no-install-recommends chromium chromium-driver \
     && rm -rf /var/lib/apt/lists/*
-ENV CHROME_BIN=/usr/bin/chromium ROBOKO_DATA_DIR=/data
+ENV CHROME_BIN=/usr/bin/chromium CHROMEDRIVER=/usr/bin/chromedriver ROBOKO_DATA_DIR=/data
 
 WORKDIR /app
 COPY pyproject.toml README.md ./

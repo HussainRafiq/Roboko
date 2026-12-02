@@ -1,0 +1,5 @@
+# Maintainers are asked to review every change; safety-relevant files especially.
+*                                   @HussainRafiq
+/src/roboko/security.py             @HussainRafiq
+/src/roboko/agent.py                @HussainRafiq
+/.github/                           @HussainRafiq

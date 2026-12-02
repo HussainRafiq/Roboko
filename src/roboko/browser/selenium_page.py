@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import time
 from pathlib import Path
 from urllib.parse import urlparse
@@ -12,6 +13,7 @@ from selenium.common.exceptions import (
     NoSuchElementException,
     WebDriverException,
 )
+from selenium.webdriver.chrome.service import Service as ChromeService
 from selenium.webdriver.common.actions.action_builder import ActionBuilder
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
@@ -116,7 +118,12 @@ def make_browser(name: str = "chrome", headless: bool = True, window: str = "136
     for arg in ("--no-sandbox", "--disable-dev-shm-usage", f"--window-size={window}"):
         opts.add_argument(arg)
     opts.set_capability("goog:loggingPrefs", {"browser": "SEVERE"})
-    return (webdriver.Chrome if name == "chrome" else webdriver.Edge)(options=opts)
+    if name == "edge":
+        return webdriver.Edge(options=opts)
+    if os.environ.get("CHROME_BIN"):  # e.g. Chromium in Docker or a portable install
+        opts.binary_location = os.environ["CHROME_BIN"]
+    driver = os.environ.get("CHROMEDRIVER")
+    return webdriver.Chrome(options=opts, service=ChromeService(driver) if driver else None)
 
 
 def make_chrome(headless: bool = True, window: str = "1366,900"):

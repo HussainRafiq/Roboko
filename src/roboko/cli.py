@@ -233,6 +233,21 @@ def guide(project: str, text: str = typer.Argument("", help="new guide; omit to 
         typer.echo(services.get_plan(s, pid)["plan"]["guide"] or "(no guide)")
 
 
+@app.command()
+def feedback(result_id: int, verdict: str, note: str = typer.Argument("", help="why")):
+    """Correct a result (passed|failed). The tester remembers it."""
+    with session_scope() as s:
+        typer.echo(services.give_feedback(s, result_id, verdict, note)["lesson"])
+
+
+@app.command()
+def lessons(project: str):
+    """What the tester has learned on this project."""
+    with session_scope() as s:
+        for item in services.get_plan(s, _pid(s, project))["plan"]["lessons"]:
+            typer.echo(f"[{item['source']:5} {item['score']:+d}] {item['text']}")
+
+
 @app.command("set-llm")
 def set_llm(project: str, provider: str = "", model: str = "", generate: str = "",
             agent: str = "", analyze: str = "", base_url: str = ""):

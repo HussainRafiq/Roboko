@@ -316,8 +316,15 @@ async function openRun(id) {
         ${x.failure_type ? h` <span class="pill ${x.failure_type === 'product_defect' ? 'bad' : 'warn'}">${x.failure_type.replace('_', ' ')}</span>` : ''}</summary>
         <div class="${x.status === 'passed' ? 'mut' : 'bad'} sm" style="margin:6px 0">${x.message}</div>
         ${x.defect ? h`<div class="card" style="background:var(--soft)"><b>🐞 ${x.defect.title}</b><div class="sm">Severity <span class="${x.defect.severity}">${x.defect.severity}</span></div></div>` : ''}
+        <div class="row" style="margin:4px 0"><span class="sm mut">Teach the tester: the right verdict is</span><button class="sm" onclick="teach(${x.id},'passed',${r.id})">passed</button><button class="sm" onclick="teach(${x.id},'failed',${r.id})">failed</button></div>
         <ol class="steps">${x.steps.map(st => h`<li class="${st.status === 'passed' ? '' : 'bad'}">${st.status === 'passed' ? '✓' : '✗'} ${st.description}${st.error ? h`<div class="sm">${st.error}</div>` : ''}${st.screenshot ? h`<img class="thumb" loading="lazy" src="/artifacts/${st.screenshot}" onclick="lightbox(this.src)">` : ''}</li>`)}</ol></details>`)}`}`);
   if (['running', 'queued'].includes(r.status)) { const token = S.drawerPoll = Symbol(); setTimeout(() => { if (S.drawerPoll === token && $('.drawer')) openRun(id) }, 3000) }
+}
+
+async function teach(resultId, verdict, runId) {
+  const note = prompt('Why? (optional; the tester will remember this)') ?? null;
+  if (note === null) return;
+  await api(`/results/${resultId}/feedback`, { json: { verdict, note } }); toast('Saved and learned'); openRun(runId);
 }
 
 /* ---------- defects ---------- */

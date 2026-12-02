@@ -1,0 +1,10 @@
+name: Question
+description: Ask how to do something
+labels: [question]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: "Your question"
+      description: "Say what you already tried. Never include secrets."
+    validations: { required: true }

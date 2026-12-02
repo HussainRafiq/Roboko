@@ -1,26 +1,40 @@
-# Roadmap / good first issues
+# Roadmap
 
-- [ ] Playwright `Page` backend (multi-browser)
-- [ ] Edit recorded steps in the dashboard
-- [ ] Scheduled runs and CI mode (`roboko run --fail-on-error` exit codes)
-- [ ] Export recordings to standalone Selenium/pytest code
-- [ ] Parse images/screenshots in use-case docs with a vision model
-- [ ] Encrypt stored credentials; secret-manager integrations
-- [ ] Token/cost tracking per run in analytics
-- [ ] Slack / Teams / webhook notifications
-- [ ] Alembic migrations
-- [ ] Docs site and example projects in `examples/`
-- [ ] API testing (REST/GraphQL) and mobile apps
-- [ ] Performance smoke checks and accessibility (axe) audits
-- [ ] Export defects to Jira / GitHub Issues
-- [ ] Cross-browser runs
-- [ ] API/DB verification (capture network calls, assert status and payloads)
-- [ ] Exploratory AI agent (free crawl that hunts for errors)
-- [ ] Load/stress testing, Safari via a cloud grid
-- [ ] Authorised active security scans (OWASP ZAP integration)
-- [ ] Scheduled production smoke runs with alerts
-- [ ] Turn production bugs into regression tests in one click
-- [ ] Visual regression (baseline screenshot diffs)
-- [ ] Network interception and mocking in UI tests
-- [ ] Playwright backend for native role locators
-- [ ] Record-by-hand mode (capture a human session as a recording)
+Pick anything here. Open an issue first for large items so we can agree on the design.
+
+## Good first issues
+- [ ] A parser for another document format
+- [ ] Try a model provider other than OpenRouter and report or fix what breaks
+- [ ] Try setup on macOS or Linux and improve the docs
+- [ ] More audit checks (`@register_check`)
+- [ ] Example projects in `examples/`
+- [ ] Export recordings as standalone Selenium or pytest code
+
+## Reliability (most wanted)
+- [ ] A suite of different sample applications (plain HTML, React, Flutter, non-English) run in CI
+- [ ] Make blocked button names configurable per project and not English-only
+- [ ] Faster replay on heavy single-page apps
+- [ ] Better date handling in recorded checks (week ranges, other formats and languages)
+
+## Safe for teams
+- [ ] Login, roles and permissions for the web UI
+- [ ] Encrypt stored credentials; secret manager support
+- [ ] Database migrations (Alembic)
+- [ ] Job queue and parallel runs
+
+## More testing
+- [ ] Exploratory testing agent
+- [ ] Visual regression (screenshot comparison)
+- [ ] Playwright backend and Safari/WebKit
+- [ ] Network interception and mocking
+- [ ] Load testing
+- [ ] Authorised active security scanning (OWASP ZAP)
+
+## Integrations
+- [ ] Scheduled runs with alerts
+- [ ] Jira and GitHub Issues export
+- [ ] Slack and Teams notifications
+- [ ] Record a human session by hand
+
+## Later
+- [ ] Mobile applications and full API suites

@@ -5,9 +5,10 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .db import Case, Document, Project
+from .db import Case, Defect, Document, Project, Result, utcnow
 from .generator import generate_cases
 from .ingest import extract_text
+from .learning import add as add_lessons
 from .llm import LLMClient, LLMRouter, build_router, resolve
 from .plan import generate_plan, merged_plan, render_plan_markdown
 
@@ -141,3 +142,29 @@ def import_gherkin(s: Session, project_id: int, text: str) -> list[Case]:
         created.append(case)
     s.flush()
     return created
+
+
+def give_feedback(s: Session, result_id: int, verdict: str, note: str = "") -> dict:
+    """A person says what the right verdict was. It fixes the report and teaches the tester."""
+    if verdict not in ("passed", "failed"):
+        raise ValueError("verdict must be 'passed' or 'failed'")
+    result = s.get(Result, result_id)
+    if result is None:
+        raise LookupError(f"Result {result_id} not found")
+    case = s.get(Case, result.case_id)
+    project = get_project(s, case.project_id)
+    was = result.status
+    lesson = (f"A person reviewed '{case.title}': the tool said {was}, the correct verdict is {verdict}."
+              + (f" Reason: {note.strip()}" if note.strip() else ""))
+    lessons = add_lessons((project.plan or {}).get("lessons") or [], [lesson], case=case.title, source="human")
+    project.plan = {**(project.plan or {}), "lessons": lessons, "designs": {}}  # re-think the checks
+    result.status = verdict
+    result.message = f"Corrected by a person ({was} -> {verdict}). {note.strip()} | {result.message}"
+    if verdict == "passed":
+        result.failure_type, result.defect = "", None
+        for d in s.query(Defect).filter(Defect.case_id == case.id, Defect.status != "closed"):
+            d.status, d.closed_at = "closed", utcnow()
+    else:
+        result.failure_type = "product_defect"
+        case.recording = None  # a script that led to a wrong pass must not be replayed
+    return {"result_id": result.id, "status": result.status, "lesson": lesson}

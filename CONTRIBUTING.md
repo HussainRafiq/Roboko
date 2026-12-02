@@ -1,36 +1,67 @@
-# Contributing
+# Contributing to Roboko
 
-Thanks for helping! Setup is one command: `./setup.sh --no-start` (or `setup.ps1 -NoStart` on Windows). Then:
+Thank you for being here. Code, documentation, bug reports, ideas and testing on your own platform all count.
+By taking part you agree to our [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## Ways to help
+- **Report a bug** or **suggest a feature** with the [issue forms](../../issues/new/choose).
+- **Pick an issue** labelled `good first issue` or `help wanted`, or something from the [roadmap](docs/ROADMAP.md).
+- **Review pull requests** and answer questions.
+- **Security problems:** never in a public issue. Follow [SECURITY.md](SECURITY.md).
+
+## Before you code
+1. Search existing issues and pull requests.
+2. For anything bigger than a small fix, open an issue first and agree on the approach.
+3. Comment on an issue to say you are working on it. If it goes quiet for two weeks, others may pick it up.
+
+## Development setup
 
 ```bash
-.venv/bin/pytest          # tests use a fake browser + scripted LLM: no Chrome or API key needed
-.venv/bin/ruff check src tests
+# Fork on GitHub, then:
+git clone https://github.com/<you>/Roboko.git
+cd Roboko
+git remote add upstream https://github.com/HussainRafiq/Roboko.git
+./setup.sh --no-start            # Windows: powershell -ExecutionPolicy Bypass -File setup.ps1 -NoStart
 ```
 
-## Architecture (SOLID by design)
+Run the checks (no API key needed):
 
-| Module | Single responsibility | Extension point |
-|---|---|---|
-| `llm/` | Talk to a model | `LLMClient` ABC; `register_provider()` / `register_kind()` |
-| `ingest/parsers.py` | Document to text | `@register_parser(".ext")` |
-| `generator.py` | Text to test cases | depends only on `LLMClient` |
-| `browser/` | Drive a browser | `Page` ABC (Selenium is one implementation) |
-| `executor.py` | Run one step on a `Page` | add an action in one place |
-| `agent.py` / `replay.py` | AI exploration / script replay | both return an `Outcome` |
-| `runner.py` | Orchestrate a run | `RunnerDeps` injects page and LLM factories |
-| `reports.py` | Read-side analytics | pure functions over the DB |
-| `services.py` | Use-cases shared by API and CLI | `api.py` and `cli.py` stay thin |
+```bash
+pytest
+ruff check src tests
+```
 
-Rules of thumb: depend on the abstractions (`Page`, `LLMClient`), never on Selenium or a vendor inside core logic; add behaviour by registering, not by adding `if provider == ...` branches; keep modules small and single-purpose.
+## Workflow
+
+We use the standard fork-and-pull-request flow.
+
+1. Branch from an up-to-date `main`: `git switch -c fix/short-description` (`feat/`, `fix/`, `docs/`, `test/`, `refactor/`, `chore/`).
+2. Make one focused change. Add or update tests and docs.
+3. Commit using [Conventional Commits](https://www.conventionalcommits.org/): `fix: keep one recording per data row`.
+4. Sign off each commit (`git commit -s`). This states you agree to the
+   [Developer Certificate of Origin](https://developercertificate.org/): you have the right to submit the work under the project's license.
+5. Rebase on `main`, push to your fork and open a pull request using the template.
+
+## What we check in review
+- CI passes and the change has tests. A bug fix includes a test that fails without it.
+- It follows the [architecture rules](docs/ARCHITECTURE.md#design-rules).
+- No secrets, personal data, private URLs or screenshots from real systems.
+- Safety is not weakened. Changes to click guards, data changes, credentials or the server's protections need a clear explanation and a maintainer's explicit approval.
+- A change that fixes one application must not assume things about all applications.
+- User-facing changes update the docs and [CHANGELOG.md](CHANGELOG.md).
+
+## Pull request etiquette
+- Keep them small; large ones wait longer.
+- We aim to respond within a week. A friendly ping after that is welcome.
+- Resolve review comments or explain why not. Disagreement is fine; be kind.
+- One approval from a maintainer is required. Maintainers squash-merge.
+- AI-assisted contributions are welcome. You are responsible for understanding and testing what you submit.
+
+## Code style
+Python 3.10+, type hints on public functions, short docstrings that explain *why*. `ruff` is the source of truth for linting. Prefer small modules with one responsibility.
 
 ## Recipes
+See [extension points](docs/ARCHITECTURE.md#extension-points). Test with the doubles in `tests/conftest.py` (`FakePage`, `ScriptedLLM`).
 
-- **New LLM provider (OpenAI-style API):** `register_provider("name", {"kind": "openai", "base_url": ..., "api_key_env": ...})`, plus a README row.
-- **New wire protocol:** subclass `LLMClient`, `register_kind("kind", YourClient)`.
-- **New document format:** write `def parse(data: bytes) -> str` and decorate it with `@register_parser(".ext")`; add a test in `tests/test_units.py`.
-- **New browser backend:** implement `browser.Page`, then pass a factory via `RunnerDeps(page_factory=...)`.
-- **New step action:** add it to `executor.execute`, the agent prompt in `agent.py`, and a test using `FakePage`.
-
-## Pull requests
-
-Keep PRs focused, add tests, and fill in the PR template. For larger changes open an issue first.
+## License
+Contributions are licensed under the [MIT License](LICENSE).
