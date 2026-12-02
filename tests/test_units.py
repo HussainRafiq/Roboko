@@ -80,3 +80,9 @@ def test_router_fixed_auto_and_per_role_overrides(monkeypatch):
     anth = build_router({"provider": "anthropic", "model": "auto", "models": {"agent": "custom-x"}})
     assert anth.describe() == {"generate": "g", "agent": "custom-x", "analyze": "n", "vision": "v"}
     assert anth.for_role("agent").model == "custom-x"
+
+
+def test_flutter_and_react_generated_ids_are_never_used_as_locators():
+    for ident in ("flt-semantic-node-13", ":r1a:"):
+        el = {"tag": "flt-semantics", "id": ident, "role": "button", "label": "Apps"}
+        assert build_locators(el) == [{"by": "role", "role": "button", "name": "Apps"}]

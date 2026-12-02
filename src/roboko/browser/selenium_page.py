@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
+from urllib.parse import urlparse
 
 from selenium import webdriver
 from selenium.common.exceptions import (
@@ -19,7 +20,8 @@ from .base import BrowserInspector, Page, StepError
 
 HELPERS_JS = r"""
 const SEL = 'a,button,input,select,textarea,summary,[role=button],[role=link],[role=checkbox],'
-  + '[role=tab],[role=menuitem],[onclick],[contenteditable=true]';
+  + '[role=tab],[role=menuitem],[role=textbox],[role=radio],[role=switch],[role=option],[role=combobox],'
+  + '[flt-tappable],[onclick],[contenteditable=true]';
 const visible = e => { const r = e.getBoundingClientRect(), s = getComputedStyle(e);
   return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none'; };
 const roleOf = e => {
@@ -64,7 +66,7 @@ const MAX = arguments[0];
 document.querySelectorAll('[data-tp-idx]').forEach(e => e.removeAttribute('data-tp-idx'));
 const out = []; let i = 0;
 for (const e of document.querySelectorAll(SEL)) {
-  if (i >= MAX) break; if (!visible(e)) continue;
+  if (i >= MAX) break; if (!visible(e) || e.tagName === 'FLT-SEMANTICS-PLACEHOLDER') continue;
   e.setAttribute('data-tp-idx', i);
   const type = (e.getAttribute('type') || '').toLowerCase();
   out.push({ i, tag: e.tagName.toLowerCase(), type, role: roleOf(e), label: nameOf(e),
@@ -111,8 +113,10 @@ def make_chrome(headless: bool = True, window: str = "1366,900"):
 
 
 class SeleniumPage(Page, BrowserInspector):
-    def __init__(self, driver, *, timeout: float = 10, settle: float = 0.4, max_elements: int = 80):
+    def __init__(self, driver, *, timeout: float = 20, settle: float = 0.4, max_elements: int = 80,
+                 ready_timeout: float = 40):
         self.driver, self.timeout, self.settle, self.max_elements = driver, timeout, settle, max_elements
+        self.ready_timeout = ready_timeout
 
     def _find(self, target: dict):
         locs = []
@@ -139,15 +143,45 @@ class SeleniumPage(Page, BrowserInspector):
             time.sleep(0.25)
 
     def reset(self):
+        parsed = urlparse(self.driver.current_url)
+        origin = f"{parsed.scheme}://{parsed.netloc}" if parsed.scheme in ("http", "https") else ""
+        if origin:
+            try:
+                self.driver.execute_script("localStorage.clear(); sessionStorage.clear();")
+            except WebDriverException:
+                pass
         self.driver.delete_all_cookies()
         self.driver.get("about:blank")
+        if origin and hasattr(self.driver, "execute_cdp_cmd"):  # Chromium: also IndexedDB, caches, workers
+            self.driver.execute_cdp_cmd("Storage.clearDataForOrigin", {"origin": origin, "storageTypes": "all"})
+            self.driver.execute_cdp_cmd("Network.clearBrowserCookies", {})
 
     def goto(self, url):
         self.driver.get(url)
         time.sleep(self.settle)
+        self.snapshot()  # waits out splash screens, so replayed steps find their elements
 
     def snapshot(self):
-        return self.driver.execute_script(SNAPSHOT_JS, self.max_elements)
+        self._enable_semantics()
+        snap = self.driver.execute_script(SNAPSHOT_JS, self.max_elements)
+        deadline = time.time() + self.ready_timeout
+        while not snap["elements"] and time.time() < deadline and self._still_loading():
+            time.sleep(1)  # SPA / Flutter splash screen: wait for the app instead of judging a blank page
+            self._enable_semantics()
+            snap = self.driver.execute_script(SNAPSHOT_JS, self.max_elements)
+        return snap
+
+    def _enable_semantics(self) -> None:
+        """Flutter draws on a canvas and exposes roles/labels only after its hidden placeholder is clicked."""
+        self.driver.execute_script(
+            "const p = document.querySelector('flt-semantics-placeholder'); if (p) p.click();")
+
+    def _still_loading(self) -> bool:
+        """True while the page looks like an unfinished app."""
+        return bool(self.driver.execute_script(
+            "return !!document.querySelector('flt-semantics-placeholder, flutter-view, flt-glass-pane')"
+            " || !!document.querySelector('script[src*=flutter]')"
+            " || document.readyState !== 'complete' || (document.body.innerText || '').trim().length < 5;"))
 
     def click(self, target):
         el = self._find(target)
@@ -164,8 +198,18 @@ class SeleniumPage(Page, BrowserInspector):
             el.clear()
         except WebDriverException:
             pass
-        el.send_keys(Keys.CONTROL, "a", Keys.BACKSPACE)
-        el.send_keys(text)
+        # Click to focus, then type into whatever is really focused. Canvas apps (Flutter) expose a
+        # non-editable semantics node and move focus to a hidden input; keys sent to the node are lost
+        # (and Ctrl+A would select the whole page).
+        try:
+            el.click()
+        except WebDriverException:
+            pass
+        time.sleep(0.2)
+        focused = self.driver.switch_to.active_element
+        box = focused if focused.tag_name in ("input", "textarea") else el
+        box.send_keys(Keys.CONTROL, "a", Keys.BACKSPACE)
+        box.send_keys(text)
 
     def select(self, target, option):
         sel = Select(self._find(target))

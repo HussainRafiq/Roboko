@@ -50,7 +50,8 @@ def test_broken_replay_heals_via_ai_and_rerecords():
 
 def test_failed_verdict_is_reported_and_not_recorded():
     pid = _setup()
-    llm = ScriptedLLM([{"action": "done", "verdict": "fail", "message": "no login form"}])
+    fail = {"action": "done", "verdict": "fail", "message": "no login form"}
+    llm = ScriptedLLM([fail, fail])  # second opinion (vision) must agree before it counts as a failure
     assert _result(_run(pid, llm, FakePage())).status == "failed"
     with session_scope() as s:
         assert s.query(Case).one().recording is None
@@ -59,7 +60,7 @@ def test_failed_verdict_is_reported_and_not_recorded():
 def test_analytics_and_report():
     pid = _setup()
     rid = _run(pid, ScriptedLLM(LOGIN_SCRIPT), FakePage())
-    _run(pid, ScriptedLLM([{"action": "done", "verdict": "fail", "message": "x"}]), FakePage(), "explore")
+    _run(pid, ScriptedLLM([{"action": "done", "verdict": "fail", "message": "x"}] * 2), FakePage(), "explore")
     with session_scope() as s:
         a = project_analytics(s, pid)
         assert a["total_runs"] == 2 and a["pass_rate"] == 50.0

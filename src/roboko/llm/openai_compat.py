@@ -51,15 +51,31 @@ class OpenAICompatClient(LLMClient):
         }
         if json_mode:
             payload["response_format"] = {"type": "json_object"}
+        data = self._post(payload, json_mode)
+        text, reason = self._text(data)
+        if not text.strip():
+            # Reasoning models can spend the whole budget thinking and return nothing: give them room once.
+            payload["max_tokens"] = min(max_tokens * 4, 16000)
+            data = self._post(payload, json_mode)
+            text, reason = self._text(data)
+        if not text.strip():
+            raise LLMError(f"Model {self.model} returned an empty reply (finish_reason={reason}). "
+                           "Pick a different model for this step.")
+        return text
+
+    def _post(self, payload: dict, json_mode: bool) -> dict:
         try:
-            data = post_json(self.url, self.headers, payload)
+            return post_json(self.url, self.headers, payload)
         except LLMError:
-            if not json_mode:
+            if not json_mode or "response_format" not in payload:
                 raise
-            # Some local servers reject response_format; retry without it.
-            payload.pop("response_format")
-            data = post_json(self.url, self.headers, payload)
+            payload.pop("response_format")  # some local servers reject response_format
+            return post_json(self.url, self.headers, payload)
+
+    @staticmethod
+    def _text(data: dict) -> tuple[str, str]:
         try:
-            return data["choices"][0]["message"]["content"] or ""
-        except (KeyError, IndexError, TypeError) as exc:
+            choice = data["choices"][0]
+            return choice["message"].get("content") or "", str(choice.get("finish_reason"))
+        except (KeyError, IndexError, TypeError, AttributeError) as exc:
             raise LLMError(f"Unexpected response shape: {str(data)[:200]}") from exc

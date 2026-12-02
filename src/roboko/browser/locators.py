@@ -8,7 +8,8 @@ from __future__ import annotations
 
 import re
 
-_DYNAMIC_ID = re.compile(r"\d{4,}|[0-9a-f]{8}-[0-9a-f]{4}")
+# Generated ids change between sessions: long numbers, uuids, Flutter semantics nodes, React useId.
+_DYNAMIC_ID = re.compile(r"\d{4,}|[0-9a-f]{8}-[0-9a-f]{4}|^flt-|^:r\w*:$")
 _TEXT_LIKE = {"", "text", "email", "search", "tel", "url", "password", "number"}
 
 

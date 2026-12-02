@@ -24,6 +24,17 @@ MODE_OF = {"replay": "replay", "keyword": "replay", "agent_dom": "explore", "age
 SAVES_RECORDING = ("replay", "agent_dom", "agent_vision")
 
 
+def _browser_died(exc: Exception) -> bool:
+    text = str(exc).lower()
+    return any(k in text for k in ("invalid session id", "no such window", "disconnected",
+                                   "not reachable", "target window already closed", "session deleted"))
+
+
+def _first_line(exc: Exception) -> str:
+    lines = str(exc).strip().splitlines()
+    return f"{type(exc).__name__}: {(lines[0] if lines else '')[:300]}"
+
+
 def default_page_factory(headless: bool = True, browser: str = "chrome", viewport: str = "") -> Page:
     from .browser.selenium_page import SeleniumPage, make_browser
 
@@ -95,6 +106,12 @@ def _run_row(page: Page, case: Case, project: Project, run: Run, deps: RunnerDep
                           recording=case.recording, get_client=get_client,
                           new_recorder=lambda: StepRecorder(shot_dir, rel))
         outcome = APPROACHES[name].run(ctx)
+        if (name == "agent_dom" and outcome.status == "failed" and outcome.failure_type == "product_defect"
+                and "agent_vision" in names[attempt + 1:] and plan["approaches"].get("second_opinion", True)):
+            outcome.message = f"AI verdict (unconfirmed): {outcome.message}"  # one AI's "fail" is not yet a bug
+            continue
+        if used == "agent_vision" and outcome.status == "failed" and names[attempt - 1] == "agent_dom":
+            outcome.message = f"Confirmed by a second look with screenshots: {outcome.message}"
         if outcome.status == "passed" or outcome.failure_type != "test_issue":
             if attempt and outcome.status == "passed" and names[0] in ("replay", "keyword"):
                 outcome.message = f"{names[0]} broke; escalated to {name}: {outcome.message}"
@@ -127,12 +144,21 @@ def execute_run(run_id: int, deps: RunnerDeps | None = None, *, headless: bool =
                 for row_no, row in enumerate(case.data_sets or [{}]):
                     label = json.dumps(row, ensure_ascii=False) if row else ""
                     started = dt.datetime.now()
-                    try:
-                        outcome, used, mode = _run_row(page, case, project, run, deps, heal, target_url,
-                                                       row, clients, row_no)
-                    except Exception as exc:  # one broken case must not stop the run
-                        outcome = Outcome("error", f"{type(exc).__name__}: {exc}", failure_type="test_issue")
-                        used, mode = "", "explore"
+                    for attempt in (0, 1):
+                        try:
+                            outcome, used, mode = _run_row(page, case, project, run, deps, heal, target_url,
+                                                           row, clients, row_no)
+                        except Exception as exc:  # one broken case must not stop the run
+                            if attempt == 0 and _browser_died(exc):  # Chrome crashed: restart it, retry once
+                                try:
+                                    page.close()
+                                except Exception:
+                                    pass
+                                page = deps.page_factory()
+                                continue
+                            outcome = Outcome("error", _first_line(exc), failure_type="test_issue")
+                            used, mode = "", "explore"
+                        break
                     if outcome.status == "passed" and outcome.recording and used in SAVES_RECORDING:
                         case.recording = outcome.recording
                     report = build_defect(_case_dict(case), outcome, target_url)

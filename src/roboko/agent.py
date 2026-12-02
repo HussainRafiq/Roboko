@@ -30,7 +30,8 @@ Actions:
 {"action":"done","verdict":"pass|fail","message":"short reason"}
 Rules: do the minimum steps needed; before verdict "pass" add at least one assert_text/assert_url \
 that proves the expected result; use verdict "fail" if the app clearly misbehaves or the goal is impossible; \
-never leave the application under test."""
+never leave the application under test and NEVER invent URLs or paths: navigate only to a URL stated in the
+test case or shown as a link on the page. If the page looks empty or is still loading, use {"action":"wait"}."""
 
 VISION_ADDENDUM = """
 VISION MODE: a screenshot is attached. Prefer numbered elements. Only if no numbered element matches what you
@@ -110,6 +111,8 @@ def explore(
     recorded: list[dict] = []
     history: list[str] = []
     errors = 0
+    verified: set[tuple] = set()  # assertions that already held
+    repeats = 0
     system = SYSTEM + (VISION_ADDENDUM if vision else "")
     values = {**credentials, **(data or {})}
 
@@ -127,6 +130,8 @@ def explore(
             errors += 1
             return False
         errors = 0
+        if step["action"].startswith("assert"):
+            verified.add((step["action"], step.get("text")))
         recorder.log(page, desc, "passed")
         history.append(f"{len(history) + 1}. {desc} -> ok")
         recorded.append(step)
@@ -173,6 +178,17 @@ def explore(
                 step["locators"] = build_locators(element)
                 step["hint"] = {"role": implicit_role(element), "name": accessible_name(element),
                                 "tag": element.get("tag", "")}  # lets replay self-heal locally
+            if kind.startswith("assert"):
+                key = (kind, step.get("text"))
+                if key in verified:  # the agent is re-checking something that already holds
+                    repeats += 1
+                    history.append(f"{len(history) + 1}. {kind} {step.get('text')!r} -> ALREADY VERIFIED. "
+                                   "Do not repeat it; if the expected result is proven, reply with done/pass.")
+                    if repeats >= 2:
+                        return Outcome("passed", "Expected result verified (the agent kept re-checking the same "
+                                       "assertion, so the run was closed as passed).", recorder.logs,
+                                       {"version": 1, "steps": recorded})
+                    continue
             if not run_step(step, element, idx) and errors >= MAX_CONSECUTIVE_ERRORS:
                 break
         return Outcome("error", "Agent could not complete the test case (too many errors or steps).",

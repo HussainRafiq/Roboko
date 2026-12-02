@@ -32,7 +32,7 @@ DEFAULT_PLAN: dict = {
         "required_audits": ["accessibility", "performance", "security", "ui"], "require_uat": False,
     },
     "risks": [],
-    "approaches": {"vision_fallback": True},  # escalate to screenshot-based AI when DOM AI is stuck
+    "approaches": {"vision_fallback": True, "second_opinion": True},  # escalate to screenshot-based AI when DOM AI is stuck
 }
 
 SYSTEM = """You are an SQA lead writing a web test plan from requirement documents.

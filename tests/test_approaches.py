@@ -208,3 +208,61 @@ def test_model_based_discovery_generates_keyword_path_tests():
         out = discover(s, p.id, LinkSite())
         assert out["pages"] == 3 and out["cases_created"] == len(cases)
         assert p.plan["pages"] == ["/", "/about", "/login"]
+
+
+def test_one_ai_fail_verdict_is_not_a_defect_until_vision_confirms():
+    pid = _project()
+    fail = {"action": "done", "verdict": "fail", "message": "login page missing"}
+    # DOM agent says fail (e.g. it judged a still-loading page); the vision look finds the login works.
+    llm = ScriptedLLM([fail, *LOGIN_SCRIPT])
+    (r,) = _results(_run(pid, llm, FakePage()))
+    assert (r.status, r.approach) == ("passed", "agent_vision")
+    with session_scope() as s:
+        assert s.query(Defect).count() == 0
+
+
+def test_confirmed_failure_is_reported_with_both_opinions():
+    pid = _project()
+    fail = {"action": "done", "verdict": "fail", "message": "no login form"}
+    (r,) = _results(_run(pid, ScriptedLLM([fail, fail]), FakePage()))
+    assert (r.status, r.failure_type, r.approach) == ("failed", "product_defect", "agent_vision")
+    assert "Confirmed by a second look" in r.message
+
+
+def test_agent_that_rechecks_the_same_assertion_is_closed_as_passed():
+    pid = _project()
+    loop = {"action": "assert_text", "text": "Welcome"}
+    llm = ScriptedLLM([*LOGIN_SCRIPT[:3], loop, loop, loop, loop])  # never says done
+    (r,) = _results(_run(pid, llm, FakePage()))
+    assert (r.status, r.approach) == ("passed", "agent_dom")
+    assert "re-checking" in r.message
+
+
+class CrashOnce(FakePage):
+    crashes = 1
+
+    def goto(self, url):
+        if CrashOnce.crashes:
+            CrashOnce.crashes -= 1
+            raise RuntimeError("invalid session id: browser crashed\nStacktrace: ...")
+        super().goto(url)
+
+
+def test_browser_crash_restarts_browser_and_retries_the_case_once():
+    CrashOnce.crashes = 1
+    pid = _project()
+    pages = []
+    rid = create_run(pid, "auto")
+    execute_run(rid, RunnerDeps(page_factory=lambda: pages.append(CrashOnce()) or pages[-1],
+                                client_factory=lambda _c: ScriptedLLM(LOGIN_SCRIPT)))
+    (r,) = _results(rid)
+    assert r.status == "passed" and len(pages) == 2
+
+
+def test_persistent_crash_is_reported_as_a_short_test_issue():
+    CrashOnce.crashes = 5
+    pid = _project()
+    rid = create_run(pid, "auto")
+    execute_run(rid, RunnerDeps(page_factory=lambda: CrashOnce(), client_factory=lambda _c: ScriptedLLM([])))
+    (r,) = _results(rid)
+    assert (r.status, r.failure_type) == ("error", "test_issue") and "\n" not in r.message
