@@ -28,6 +28,32 @@ ROBOKO_LLM_MODEL=<any model id your provider offers>
 OPENROUTER_API_KEY=...
 ```
 
+## Autopilot and the tester brain
+
+`roboko autopilot <project>` (or the **Autopilot** button) writes a plan and cases if there are none, runs them, audits the app and records a GO / NO-GO decision.
+
+Around each case Roboko also:
+- decides what on screen would prove a pass, and whether the case changes data;
+- asks an independent second review of the final screen; if the two disagree the result is **inconclusive** and needs a person;
+- remembers routes that worked, and replaces current dates with placeholders;
+- reports cut-off text only when hovering does not reveal it.
+
+It is young software. Check screenshots before trusting a verdict, and expect extra model calls.
+
+## Safety on real applications
+
+| Setting | Default | Effect |
+|---|---|---|
+| Data changes (`roboko allow-data-changes`) | off | Cases that create, edit or delete are skipped; the AI cannot click data or settings controls |
+| Always | on | No blind or unnamed clicks; no call, payment, hire or log-out buttons |
+| `test_prefix` | `ROBOKO TEST` | With data changes on, only records showing this prefix may be deleted |
+| `cleanup` | on | After a data-changing case, test records are deleted (best effort: check the result note) |
+| Guide (`roboko guide <project> "..."`) | empty | Standing instructions for the AI, such as which workspace to use. Guidance, not enforcement |
+
+These guards work from button names, so they cannot cover everything. **Use a test workspace and a test account.** Page text and screenshots are sent to your model provider; use a local model if that is not acceptable.
+
+`roboko exclude-run <project> 3,4` leaves broken runs out of pass rate, trend and sign-off.
+
 ## The web UI: manage everything in one place
 
 Open <http://127.0.0.1:8000> after setup. No build step, no extra services.

@@ -127,3 +127,15 @@ def test_recording_that_ignores_the_row_value_can_never_pass_another_row():
     execute_run(rid, RunnerDeps(page_factory=ViewPage, client_factory=lambda _c: llm))
     with session_scope() as s:
         assert [r.approach for r in s.query(Result).order_by(Result.id)] == ["agent_dom", "agent_dom"]
+
+
+def test_reviewer_gets_real_values_and_the_checks_that_passed():
+    pid = _project()
+    with session_scope() as s:
+        s.query(Case).one().test_data = {"greeting": "Welcome"}
+    llm = ScriptedLLM([{"checks": ["'{{greeting}}' is shown"], "changes_data": False, "reason": "r"},
+                       *LOGIN_SCRIPT, {"verdict": "pass", "evidence": "ok"}])
+    assert _run(pid, llm).status == "passed"
+    review = next(p for p in llm.prompts if "Exact-text checks" in p)
+    assert "'Welcome' is shown" in review and "{{greeting}}" not in review
+    assert "machine verified" in review and 'assert_text "Welcome"' in review

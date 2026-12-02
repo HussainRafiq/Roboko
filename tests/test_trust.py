@@ -91,7 +91,7 @@ def test_allowing_data_changes_still_blocks_blind_clicks_calls_and_payments():
 
     button = {"tag": "button", "role": "button"}
     assert _blocked("click_xy", None, "careful") and _blocked("click", {**button, "label": ""}, "careful")
-    for name in ("Voice call", "Pay now", "Hire AI Employee", "Log out"):
+    for name in ("Voice call", "Pay now", "Hire AI Employee", "Log out", "Vault Shared passwords and keys"):
         assert _blocked("click", {**button, "label": name}, "careful"), name
     for name in ("Save", "Create", "Delete event", "New event"):
         assert not _blocked("click", {**button, "label": name}, "careful"), name

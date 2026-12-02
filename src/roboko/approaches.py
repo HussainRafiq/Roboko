@@ -32,7 +32,7 @@ class CaseContext:
     recording: dict | None
     new_recorder: Callable[[], StepRecorder]
     get_client: Callable[[str], LLMClient]  # role -> client
-    max_steps: int = 25
+    max_steps: int = 40  # real forms (login, navigate, fill, save, verify) need more than 25
     options: dict = field(default_factory=dict)
 
 
@@ -112,7 +112,8 @@ class _AgentApproach(Approach):
             client = ctx.get_client(self.role)
             return explore(ctx.page, client, ctx.case, base_url=ctx.base_url, credentials=ctx.credentials,
                            recorder=ctx.new_recorder(), max_steps=ctx.max_steps, data=ctx.data,
-                           vision=self.vision, guard=ctx.options.get("guard", "off"))
+                           vision=self.vision, guard=ctx.options.get("guard", "off"),
+                           test_prefix=ctx.options.get("test_prefix", ""))
         except LLMError as exc:  # misconfigured provider/model/key, or model without vision
             return _error(f"LLM error: {exc}")
 

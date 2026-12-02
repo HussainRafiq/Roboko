@@ -11,6 +11,7 @@ from . import brain, config
 from .agent import Outcome
 from .approaches import APPROACHES, CaseContext
 from .browser import Page
+from .cleanup import clean_up
 from .db import Case, Project, Result, Run, session_scope, utcnow
 from .defects import build_defect, report_finding, sync_test_defect
 from .executor import substitute
@@ -128,7 +129,8 @@ def _run_row(page: Page, case: Case, project: Project, run: Run, deps: RunnerDep
         ctx = CaseContext(page=page, case=case_info, base_url=target_url, credentials=creds, data=row,
                           recording=case.recording, get_client=get_client,
                           options={"guard": ("careful" if plan.get("allow_data_changes") else "read_only")
-                                   if deps.use_brain else "off"},
+                                   if deps.use_brain else "off",
+                                   "test_prefix": plan.get("test_prefix", "")},
                           new_recorder=lambda: StepRecorder(shot_dir, rel))
         outcome = APPROACHES[name].run(ctx)
         if (name == "agent_dom" and outcome.status == "failed" and outcome.failure_type == "product_defect"
@@ -144,10 +146,12 @@ def _run_row(page: Page, case: Case, project: Project, run: Run, deps: RunnerDep
         if attempt + 1 < len(names):  # escalate; remember why
             outcome.message = f"{name}: {outcome.message}"
     if design and design["checks"] and outcome.status in ("passed", "failed") and used != "replay":
-        outcome = _review(get_client("vision"), page, case_info, design["checks"], outcome, row)
+        outcome = _review(get_client("vision"), page, case_info, design["checks"], outcome,
+                          {**(case.test_data or {}), **row})
     elif (design and design["checks"] and used == "replay"
           and (outcome.failure_type == "product_defect" or (row_no and outcome.status == "passed"))):
-        outcome = _review(get_client("vision"), page, case_info, design["checks"], outcome, row)
+        outcome = _review(get_client("vision"), page, case_info, design["checks"], outcome,
+                          {**(case.test_data or {}), **row})
     if deps.use_brain and outcome.status == "passed" and outcome.recording and used.startswith("agent"):
         outcome.recording = brain.templatize(outcome.recording, row)
         memory = brain.remember(dict((project.plan or {}).get("memory") or {}), case.title,
@@ -156,6 +160,11 @@ def _run_row(page: Page, case: Case, project: Project, run: Run, deps: RunnerDep
     if deps.use_brain and plan.get("check_truncation", True) and used and used != "api":
         for finding in find_unreadable_text(get_client("vision"), page):
             report_finding(session, project.id, finding)
+    prefix = plan.get("test_prefix", "")
+    if design and design["changes_data"] and plan.get("cleanup", True) and prefix and used.startswith("agent"):
+        note = clean_up(page, get_client("agent"), case_info, base_url=target_url, credentials=creds,
+                        prefix=prefix, shot_dir=shot_dir / "cleanup", rel=f"{rel}/cleanup")
+        outcome.message = f"{outcome.message} | {note}"
     mode = "heal" if names.index(used) > 0 and names[0] in ("replay", "keyword") else MODE_OF[used]
     return outcome, used, mode
 
@@ -163,7 +172,9 @@ def _run_row(page: Page, case: Case, project: Project, run: Run, deps: RunnerDep
 def _review(client: LLMClient, page: Page, case: dict, checks: list[str], outcome: Outcome,
             values: dict) -> Outcome:
     """A verdict stands only if an independent reviewer agrees; otherwise a human should look."""
-    verdict, evidence = brain.judge(client, page, case, [substitute(c, values) for c in checks])
+    verdict, evidence = brain.judge(client, page, case, [substitute(c, values) for c in checks],
+                                    facts=[substitute(log.description, values) for log in outcome.logs
+                                           if log.status == "passed" and log.description.startswith("assert")])
     agreed = (outcome.status == "passed" and verdict == "pass") or (outcome.status == "failed" and verdict == "fail")
     if agreed:
         outcome.message = f"{outcome.message} | Reviewer agrees: {evidence}"

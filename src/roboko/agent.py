@@ -46,8 +46,8 @@ RISKY_NAME = re.compile(r"\b(send|delete|remove|call|invite|hire|pay|buy|submit|
                         r"publish|log ?out|sign ?out|dark|light|theme|clock (in|out))\b", re.I)
 
 
-# Never clicked by the AI on its own, even when data changes are allowed: they reach people or money.
-NEVER_NAME = re.compile(r"\b(call|pay|buy|purchase|hire|log ?out|sign ?out)\b", re.I)
+# Never clicked by the AI on its own, even when data changes are allowed: people, money or secrets.
+NEVER_NAME = re.compile(r"\b(call|pay|buy|purchase|hire|log ?out|sign ?out|vault)\b", re.I)  # vault: secrets
 
 
 def _blocked(kind: str, element: dict | None, guard: str = "read_only") -> str:
@@ -132,6 +132,26 @@ def _ask(client: LLMClient, prompt: str, system: str, images: list[bytes] | None
     raise LLMError(f"Model returned no valid action: {last}")
 
 
+SUBMIT_NAME = re.compile(r"\b(save|create|add|submit|book|apply|send|confirm|update)\b", re.I)
+DELETE_NAME = re.compile(r"\b(delete|remove|discard|cancel (event|booking|leave))\b", re.I)
+
+
+def _proof_end(recorded: list[dict], data: dict) -> int:
+    """Index after the assertion that proved a submitted change (it names this case's own data), else 0."""
+    wanted = {str(v).lower() for k, v in data.items() if len(str(v)) > 3 and k not in builtin_values()}
+    submitted = False
+    for i, step in enumerate(recorded):
+        name = (step.get("hint") or {}).get("name", "")
+        if step["action"] == "click" and SUBMIT_NAME.search(name):
+            submitted = True
+        elif submitted and step["action"] == "assert_text":
+            text = step.get("text", "").lower()
+            if any(v in text for v in wanted) or any("{{" + k.lower() + "}}" in text for k in data
+                                                     if k not in builtin_values()):
+                return i + 1
+    return 0
+
+
 def explore(
     page: Page,
     client: LLMClient,
@@ -144,6 +164,7 @@ def explore(
     data: dict | None = None,
     vision: bool = False,
     guard: str = "off",
+    test_prefix: str = "",
 ) -> Outcome:
     """Run the test case with the LLM in the loop and return the outcome + recording."""
     recorded: list[dict] = []
@@ -155,6 +176,15 @@ def explore(
     clicks: list = []  # recent click targets, to notice a stuck loop
     system = SYSTEM + (VISION_ADDENDUM if vision else "")
     values = {**credentials, **(data or {})}
+    own_data = {**(case.get("test_data") or {}), **(data or {})}
+    seen_before = ""  # previous screen: a delete confirmation may no longer show the record's title
+
+    def closed_on_proof() -> Outcome | None:
+        end = _proof_end(recorded, own_data)
+        if not end:
+            return None
+        return Outcome("passed", "The saved change was verified; the agent then wandered, so the run was closed "
+                       "at that proof.", recorder.logs, {"version": 1, "steps": recorded[:end]})
 
     def run_step(step: dict, element: dict | None = None, idx: int | None = None) -> bool:
         nonlocal errors, failed_asserts
@@ -250,16 +280,22 @@ def explore(
                                        "assertion, so the run was closed as passed).", recorder.logs,
                                        {"version": 1, "steps": recorded})
                     continue
+            screen = snap["text"] + " " + " ".join(str(e.get("label", "")) for e in snap["elements"])
             why = _blocked(kind, element, guard)
+            if (not why and guard == "careful" and test_prefix and kind == "click" and element
+                    and DELETE_NAME.search(accessible_name(element))
+                    and test_prefix.lower() not in (screen + seen_before).lower()):
+                why = f"only records whose title starts with '{test_prefix}' may be deleted"
+            seen_before = screen
             if why:
                 if reject(kind, why):
                     break
                 continue
             if not run_step(step, element, idx) and errors >= MAX_CONSECUTIVE_ERRORS:
                 break
-        return Outcome("error", "Agent could not complete the test case (too many errors or steps).",
+        return closed_on_proof() or Outcome("error", "Agent could not complete the test case (too many errors or steps).",
                        recorder.logs, failure_type="test_issue")
     except AssertionFailed as exc:
-        return Outcome("failed", str(exc), recorder.logs, failure_type="product_defect")
+        return closed_on_proof() or Outcome("failed", str(exc), recorder.logs, failure_type="product_defect")
     except LLMError as exc:
         return Outcome("error", f"LLM error: {exc}", recorder.logs, failure_type="test_issue")

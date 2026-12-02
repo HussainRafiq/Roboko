@@ -32,6 +32,8 @@ DEFAULT_PLAN: dict = {
         "required_audits": ["accessibility", "performance", "security", "ui"], "require_uat": False,
     },
     "risks": [],
+    "test_prefix": "ROBOKO TEST",  # only records with this title prefix may be deleted
+    "cleanup": True,  # delete test records after a data-changing case
     "guide": "",  # standing instructions for the AI tester (workspace to use, things to avoid, ...)
     "check_truncation": True,  # report cut-off text that hovering does not reveal
     "excluded_runs": {},  # run id -> why it is left out of pass rate, trend and sign-off
