@@ -47,6 +47,7 @@ def execute(page: Page, step: dict, *, base_url: str, credentials: dict, idx: in
     elif action == "press":
         page.press(step.get("key", "ENTER"))
     elif action == "wait":
+        page.wait_until_stable()
         time.sleep(min(float(step.get("seconds", 1)), 10))
     elif action == "assert_text":
         needle = text.lower()

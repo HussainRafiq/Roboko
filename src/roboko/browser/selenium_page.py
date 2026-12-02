@@ -85,6 +85,12 @@ return { url: location.href, title: document.title, elements: out,
          text: (document.body.innerText || '').slice(0, 1500) };
 """
 
+SIGNATURE_JS = """
+return [...document.querySelectorAll('a,button,input,[role]')]
+  .map(e => (e.getAttribute('aria-label') || e.textContent || '').slice(0, 40)).join('|')
+  + '#' + (document.body.innerText || '').length + '#' + document.querySelectorAll('[role=progressbar]').length;
+"""
+
 KEYS = {"ENTER": Keys.ENTER, "TAB": Keys.TAB, "ESCAPE": Keys.ESCAPE, "ESC": Keys.ESCAPE}
 
 
@@ -118,7 +124,7 @@ def make_chrome(headless: bool = True, window: str = "1366,900"):
 
 
 class SeleniumPage(Page, BrowserInspector):
-    def __init__(self, driver, *, timeout: float = 20, settle: float = 0.4, max_elements: int = 80,
+    def __init__(self, driver, *, timeout: float = 40, settle: float = 0.4, max_elements: int = 80,
                  ready_timeout: float = 40):
         self.driver, self.timeout, self.settle, self.max_elements = driver, timeout, settle, max_elements
         self.ready_timeout = ready_timeout
@@ -266,6 +272,20 @@ class SeleniumPage(Page, BrowserInspector):
         )
         return [{"id": v["id"], "impact": v.get("impact") or "minor", "help": v["help"],
                  "helpUrl": v["helpUrl"], "nodes": len(v["nodes"])} for v in result]
+
+    def wait_until_stable(self, quiet: float = 1.0, timeout: float = 8) -> None:
+        """Poll the visible controls and text until unchanged for `quiet` seconds (or give up)."""
+        deadline, last, since = time.time() + timeout, None, time.time()
+        while time.time() < deadline:
+            try:
+                now = self.driver.execute_script(SIGNATURE_JS)
+            except WebDriverException:
+                now = None
+            if now != last:
+                last, since = now, time.time()
+            elif now is not None and time.time() - since >= quiet:
+                return
+            time.sleep(0.4)
 
     def hover_at(self, x, y):
         actions = ActionBuilder(self.driver)

@@ -139,3 +139,40 @@ def test_reviewer_gets_real_values_and_the_checks_that_passed():
     review = next(p for p in llm.prompts if "Exact-text checks" in p)
     assert "'Welcome' is shown" in review and "{{greeting}}" not in review
     assert "machine verified" in review and 'assert_text "Welcome"' in review
+
+
+def test_each_data_row_keeps_its_own_recording_and_replays_without_ai():
+    with session_scope() as s:
+        p = services.create_project(s, "per-row", "http://app")
+        s.add(Case(project_id=p.id, title="Views", data_sets=[{"view": "Month"}, {"view": "Week"}]))
+        pid = p.id
+    done = {"action": "done", "verdict": "pass", "message": "ok"}
+
+    def script(index, name):  # each row asserts something only true for itself
+        return [{"action": "click", "index": index}, {"action": "assert_text", "text": f"showing {name}"}, done]
+
+    def run(llm):
+        rid = create_run(pid)
+        execute_run(rid, RunnerDeps(page_factory=ViewPage, client_factory=lambda _c: llm))
+        with session_scope() as s:
+            return [(r.status, r.approach) for r in s.query(Result).filter_by(run_id=rid).order_by(Result.id)]
+
+    assert [a for _, a in run(ScriptedLLM(script(0, "Month") + script(1, "Week")))] == ["agent_dom"] * 2
+    assert run(ScriptedLLM([])) == [("passed", "replay")] * 2  # empty script proves no AI call
+
+
+def test_clean_replay_calls_no_model_even_with_the_brain_on():
+    pid = _project()
+    first = ScriptedLLM([design(), *LOGIN_SCRIPT, {"verdict": "pass", "evidence": "ok"}])
+    assert _run(pid, first).status == "passed"
+    silent = ScriptedLLM([])
+    r = _run(pid, silent)
+    assert (r.status, r.approach) == ("passed", "replay") and silent.prompts == []
+
+
+def test_repeated_waits_are_merged():
+    from roboko.recordings import compact, store
+
+    steps = [{"action": "wait"}, {"action": "wait"}, {"action": "click"}, {"action": "wait"}]
+    assert [s["action"] for s in compact(steps)] == ["wait", "click", "wait"]
+    assert len(store(None, {}, {"version": 1, "steps": steps})["steps"]) == 3

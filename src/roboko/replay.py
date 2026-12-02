@@ -15,6 +15,7 @@ from .browser import AssertionFailed, Page, StepError
 from .browser.locators import accessible_name, build_locators, implicit_role
 from .executor import describe, execute
 from .recording import StepRecorder
+from .recordings import compact
 
 HEAL_THRESHOLD = 0.8
 HEALABLE = ("click", "type", "select")
@@ -44,7 +45,7 @@ def replay(
     data: dict | None = None,
     heal_locators: bool = True,
 ) -> Outcome:
-    steps = copy.deepcopy(recording["steps"])
+    steps = compact(copy.deepcopy(recording["steps"]))
     values = {**credentials, **(data or {})}
     healed = 0
     for step in steps:

@@ -18,6 +18,7 @@ from .executor import substitute
 from .llm import LLMClient, LLMRouter, build_router, resolve
 from .plan import merged_plan
 from .recording import StepRecorder
+from .recordings import recording_for, row_key, store
 from .strategy import MODES, ladder
 from .truncation import find_unreadable_text
 
@@ -30,7 +31,8 @@ SAVES_RECORDING = ("replay", "agent_dom", "agent_vision")
 def _browser_died(exc: Exception) -> bool:
     text = str(exc).lower()
     return any(k in text for k in ("invalid session id", "no such window", "disconnected",
-                                   "not reachable", "target window already closed", "session deleted"))
+                                   "not reachable", "target window already closed", "session deleted",
+                                   "read timed out"))  # driver stopped answering
 
 
 def _first_line(exc: Exception) -> str:
@@ -84,6 +86,16 @@ def select_case_ids(project_id: int, *, test_type: str | None = None,
                 and (not priority or c.priority == priority)]
 
 
+def data_row_has_other_script(stored: dict | None, row: dict) -> bool:
+    """True when replaying `row` would borrow a recording made for another data row."""
+    return bool(row) and row_key(row) not in ((stored or {}).get("rows") or {})
+
+
+def _clean_replay(outcome: Outcome, used: str, own_script: bool) -> bool:
+    return (used in ("replay", "keyword") and outcome.status == "passed" and own_script
+            and "self-healed" not in outcome.message)
+
+
 def _run_row(page: Page, case: Case, project: Project, run: Run, deps: RunnerDeps, heal: bool,
              target_url: str, row: dict, clients: dict, row_no: int = 0,
              session=None) -> tuple[Outcome, str, str]:
@@ -104,6 +116,7 @@ def _run_row(page: Page, case: Case, project: Project, run: Run, deps: RunnerDep
         clients.setdefault("router", deps.client_factory(project.llm or {}))
         return resolve(clients["router"], role)
 
+    own_script = not data_row_has_other_script(case.recording, row)
     design = None
     if deps.use_brain and case_info.get("approach") != "api":
         cache = dict(plan.get("designs") or {})
@@ -117,6 +130,7 @@ def _run_row(page: Page, case: Case, project: Project, run: Run, deps: RunnerDep
         case_info["knowledge"] = brain.routes(plan)
     if design and design["changes_data"]:
         names = names[:1]  # never retry something that writes data: a second attempt duplicates records
+    data_row = row  # as written in the case; recordings are kept per row
     row = {**brain.builtin_values(), **row}
 
     folder = f"case_{case.id}" + (f"_row{row_no}" if row_no else "")  # data rows keep their own evidence
@@ -127,7 +141,7 @@ def _run_row(page: Page, case: Case, project: Project, run: Run, deps: RunnerDep
         used = name
         page.reset()
         ctx = CaseContext(page=page, case=case_info, base_url=target_url, credentials=creds, data=row,
-                          recording=case.recording, get_client=get_client,
+                          recording=recording_for(case.recording, data_row), get_client=get_client,
                           options={"guard": ("careful" if plan.get("allow_data_changes") else "read_only")
                                    if deps.use_brain else "off",
                                    "test_prefix": plan.get("test_prefix", "")},
@@ -149,7 +163,8 @@ def _run_row(page: Page, case: Case, project: Project, run: Run, deps: RunnerDep
         outcome = _review(get_client("vision"), page, case_info, design["checks"], outcome,
                           {**(case.test_data or {}), **row})
     elif (design and design["checks"] and used == "replay"
-          and (outcome.failure_type == "product_defect" or (row_no and outcome.status == "passed"))):
+          and (outcome.failure_type == "product_defect"
+               or (outcome.status == "passed" and not _clean_replay(outcome, used, own_script)))):
         outcome = _review(get_client("vision"), page, case_info, design["checks"], outcome,
                           {**(case.test_data or {}), **row})
     if deps.use_brain and outcome.status == "passed" and outcome.recording and used.startswith("agent"):
@@ -157,7 +172,8 @@ def _run_row(page: Page, case: Case, project: Project, run: Run, deps: RunnerDep
         memory = brain.remember(dict((project.plan or {}).get("memory") or {}), case.title,
                                 [log.description for log in outcome.logs if log.status == "passed"])
         project.plan = {**(project.plan or {}), "memory": memory}
-    if deps.use_brain and plan.get("check_truncation", True) and used and used != "api":
+    if (deps.use_brain and plan.get("check_truncation", True) and used and used != "api"
+            and not _clean_replay(outcome, used, own_script)):
         for finding in find_unreadable_text(get_client("vision"), page):
             report_finding(session, project.id, finding)
     prefix = plan.get("test_prefix", "")
@@ -222,8 +238,7 @@ def execute_run(run_id: int, deps: RunnerDeps | None = None, *, headless: bool =
                             used, mode = "", "explore"
                         break
                     if outcome.status == "passed" and outcome.recording and used in SAVES_RECORDING:
-                        from_row = row and used.startswith("agent")  # note which data row taught us this
-                        case.recording = {**outcome.recording, "row": row} if from_row else outcome.recording
+                        case.recording = store(case.recording, row, outcome.recording)
                     report = build_defect(_case_dict(case), outcome, target_url)
                     if report and label:
                         report["title"] = f"{report['title']} [data: {label}]"[:300]

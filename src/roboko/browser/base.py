@@ -58,6 +58,10 @@ class Page(ABC):
         """Coordinate click: a last resort for canvas/unlabelled UIs. Fragile by nature."""
         raise StepError("This browser backend does not support coordinate clicks.")
 
+    def wait_until_stable(self) -> None:
+        """Return once the screen has stopped changing (backends without a notion of it do nothing)."""
+        return None
+
     def hover_at(self, x: int, y: int) -> None:
         """Move the pointer there (to reveal tooltips)."""
         raise StepError("This browser backend does not support hovering.")
