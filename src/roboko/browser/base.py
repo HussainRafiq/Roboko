@@ -58,6 +58,10 @@ class Page(ABC):
         """Coordinate click: a last resort for canvas/unlabelled UIs. Fragile by nature."""
         raise StepError("This browser backend does not support coordinate clicks.")
 
+    def hover_at(self, x: int, y: int) -> None:
+        """Move the pointer there (to reveal tooltips)."""
+        raise StepError("This browser backend does not support hovering.")
+
     def screenshot_png(self) -> bytes:
         """PNG bytes of the viewport (used by the vision approach)."""
         fd, path = tempfile.mkstemp(suffix=".png")

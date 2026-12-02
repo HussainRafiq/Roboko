@@ -112,7 +112,7 @@ class _AgentApproach(Approach):
             client = ctx.get_client(self.role)
             return explore(ctx.page, client, ctx.case, base_url=ctx.base_url, credentials=ctx.credentials,
                            recorder=ctx.new_recorder(), max_steps=ctx.max_steps, data=ctx.data,
-                           vision=self.vision)
+                           vision=self.vision, guard=ctx.options.get("guard", "off"))
         except LLMError as exc:  # misconfigured provider/model/key, or model without vision
             return _error(f"LLM error: {exc}")
 

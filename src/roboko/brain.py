@@ -21,13 +21,16 @@ DESIGN_SYSTEM = """You are a senior manual web tester preparing ONE test case be
 Reply with JSON: {"checks":[str],"changes_data":bool,"reason":str}.
 checks: 1-4 concrete, observable things that must be true on screen for this case to PASS. Check the
 behaviour itself (which view or item is selected or highlighted, what value is shown), not merely that a
-label exists somewhere. Use {{today}}, {{today_day}}, {{month_year}} instead of literal current dates.
+label exists somewhere. Do not require content that is only visible after scrolling, and do not
+require records to exist unless the preconditions say there is data. Use {{today}}, {{today_day}}, {{month_year}} instead of literal current dates.
 changes_data: true if executing it creates, edits, deletes, sends, books, approves, pays or otherwise
 changes anything stored by the application (signing in and navigating do not count). If unsure, true."""
 
 JUDGE_SYSTEM = """You are a strict, independent test reviewer. You did not run the test. Judge ONLY from the
 screenshot and page text of the final state. Reply with JSON:
 {"verdict":"pass"|"fail"|"unclear","evidence":str}.
+Content scrolled out of view is not a violation. An empty-state message ("nothing planned", "no results")
+is correct behaviour when there is no data, unless the case requires data.
 pass: every check is visibly satisfied. fail: the application visibly violates a check.
 unclear: the evidence does not show it either way, or the test appears to be on the wrong screen,
 still loading, or blocked by a popup. Never give the benefit of the doubt."""
@@ -62,7 +65,7 @@ def templatize(recording: dict, values: dict[str, str] | None = None) -> dict:
 
 
 def _fingerprint(case: dict) -> str:
-    body = json.dumps([case.get(k) for k in ("title", "steps", "expected", "preconditions")])
+    body = json.dumps([case.get(k) for k in ("title", "steps", "expected", "preconditions", "guide")])
     return hashlib.sha1(body.encode()).hexdigest()[:12]
 
 
@@ -72,7 +75,7 @@ def design_case(client: LLMClient, case: dict, cache: dict) -> dict | None:
     if key in cache:
         return cache[key]
     prompt = json.dumps({k: case.get(k) for k in
-                         ("title", "description", "preconditions", "steps", "expected", "test_type")})
+                         ("title", "description", "preconditions", "steps", "expected", "test_type", "guide")})
     try:
         data = extract_json(client.complete(DESIGN_SYSTEM, prompt, json_mode=True, max_tokens=1500))
         checks = [str(c) for c in data["checks"] if str(c).strip()]
@@ -88,7 +91,7 @@ def judge(client: LLMClient, page: Page, case: dict, checks: list[str]) -> tuple
     """('pass'|'fail'|'unclear', evidence) about the page as it is now."""
     try:
         text = " ".join(page.visible_text().split())[:3000]
-        prompt = (f"Test case: {case['title']}\nExpected: {case.get('expected', '')}\nChecks:\n"
+        prompt = (f"Project guide: {case.get('guide') or '(none)'}\nTest case: {case['title']}\nExpected: {case.get('expected', '')}\nChecks:\n"
                   + "\n".join(f"- {c}" for c in checks) + f"\n\nVisible page text:\n{text}")
         reply = client.complete(JUDGE_SYSTEM, prompt, json_mode=True, max_tokens=1500,
                                 images=[page.screenshot_png()])

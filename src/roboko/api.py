@@ -225,6 +225,7 @@ def create_app() -> FastAPI:
         return [{"id": r.id, "status": r.status, "mode": r.mode, "started_at": r.started_at,
                  "finished_at": r.finished_at, "browser": r.browser, "viewport": r.viewport,
                  "summary": r.summary, "error": r.error,
+                 "excluded": ((services.get_project(s, pid).plan or {}).get("excluded_runs") or {}).get(str(r.id), ""),
                  "passed": sum(x.status == "passed" for x in r.results), "total": len(r.results)}
                 for r in reversed(services.get_project(s, pid).runs)]
 

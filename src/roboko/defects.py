@@ -96,3 +96,15 @@ def sync_audit_defects(s, project_id: int, audited_urls: list[str], findings: li
     for d in rows:
         if d.fingerprint not in current and any(d.fingerprint.endswith(f":{u}") for u in audited_urls):
             _close(s, project_id, d.fingerprint)
+
+
+def report_finding(s, project_id: int, finding) -> None:
+    """Track something noticed on screen during a test run (not part of a page audit)."""
+    _open_or_reopen(
+        s, project_id, f"ui:{finding.rule}", source="ui", category=finding.category,
+        title=finding.message[:300], severity=finding.severity,
+        report={"title": finding.message, "severity": finding.severity, "url": finding.url,
+                "actual": finding.message, "expected": "Full text is readable, directly or on hover",
+                "steps_to_reproduce": [f"Open {finding.url}", "Hover the cut-off text"]},
+    )
+    s.flush()

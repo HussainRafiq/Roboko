@@ -22,6 +22,8 @@ def evaluate(s: Session, project_id: int, *, uat_approved_by: str = "", check_ur
     cases = [c for c in s.scalars(select(Case).where(Case.project_id == project_id)) if c.enabled]
     runs = list(s.scalars(select(Run).where(Run.project_id == project_id, Run.status == "done")))
     results = list(s.scalars(select(Result).join(Run).where(Run.project_id == project_id).order_by(Result.id)))
+    excluded = (p.plan or {}).get("excluded_runs") or {}
+    results = [r for r in results if str(r.run_id) not in excluded]
     latest = {r.case_id: r for r in results if r.status != "skipped"}  # most recent result per case
     defects = list(s.scalars(select(Defect).where(Defect.project_id == project_id)))
     open_d = [d for d in defects if d.status in OPEN_STATES]

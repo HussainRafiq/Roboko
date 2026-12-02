@@ -12,6 +12,7 @@ from selenium.common.exceptions import (
     NoSuchElementException,
     WebDriverException,
 )
+from selenium.webdriver.common.actions.action_builder import ActionBuilder
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
 from selenium.webdriver.support.ui import Select
@@ -265,6 +266,12 @@ class SeleniumPage(Page, BrowserInspector):
         )
         return [{"id": v["id"], "impact": v.get("impact") or "minor", "help": v["help"],
                  "helpUrl": v["helpUrl"], "nodes": len(v["nodes"])} for v in result]
+
+    def hover_at(self, x, y):
+        actions = ActionBuilder(self.driver)
+        actions.pointer_action.move_to_location(int(x), int(y))
+        actions.perform()
+        time.sleep(1.5)  # tooltips appear after a delay
 
     def click_at(self, x, y):
         hit = self.driver.execute_script(

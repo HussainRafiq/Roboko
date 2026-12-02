@@ -12,12 +12,13 @@ from .agent import Outcome
 from .approaches import APPROACHES, CaseContext
 from .browser import Page
 from .db import Case, Project, Result, Run, session_scope, utcnow
-from .defects import build_defect, sync_test_defect
+from .defects import build_defect, report_finding, sync_test_defect
 from .executor import substitute
 from .llm import LLMClient, LLMRouter, build_router, resolve
 from .plan import merged_plan
 from .recording import StepRecorder
 from .strategy import MODES, ladder
+from .truncation import find_unreadable_text
 
 # What each approach is called in results/reports (legacy `mode` column).
 MODE_OF = {"replay": "replay", "keyword": "replay", "agent_dom": "explore", "agent_vision": "explore",
@@ -83,12 +84,16 @@ def select_case_ids(project_id: int, *, test_type: str | None = None,
 
 
 def _run_row(page: Page, case: Case, project: Project, run: Run, deps: RunnerDeps, heal: bool,
-             target_url: str, row: dict, clients: dict, row_no: int = 0) -> tuple[Outcome, str, str]:
+             target_url: str, row: dict, clients: dict, row_no: int = 0,
+             session=None) -> tuple[Outcome, str, str]:
     """One data row through the approach ladder, with the tester's judgement around it."""
     """Run one data row through the approach ladder. Returns (outcome, approach, mode)."""
     plan = merged_plan(project.plan)
     creds = {**(project.credentials or {}), **plan["roles"].get((case.test_data or {}).get("role", ""), {})}
+    # the case's own test data fills its {{placeholders}} too (credentials win on a name clash)
+    creds = {**{k: str(v) for k, v in (case.test_data or {}).items()}, **creds}
     case_info = _case_dict(case)
+    case_info["guide"] = (plan.get("guide") or "").strip()
     names = ladder(case_info, mode=run.mode, heal=heal, has_recording=bool(case.recording),
                    vision_fallback=plan.get("approaches", {}).get("vision_fallback", True))
     if not names:
@@ -109,6 +114,8 @@ def _run_row(page: Page, case: Case, project: Project, run: Run, deps: RunnerDep
                             "changes for this project (use a test account) to run it."), "", "skipped")
         case_info["checks"] = design["checks"] if design else []
         case_info["knowledge"] = brain.routes(plan)
+    if design and design["changes_data"]:
+        names = names[:1]  # never retry something that writes data: a second attempt duplicates records
     row = {**brain.builtin_values(), **row}
 
     folder = f"case_{case.id}" + (f"_row{row_no}" if row_no else "")  # data rows keep their own evidence
@@ -120,6 +127,8 @@ def _run_row(page: Page, case: Case, project: Project, run: Run, deps: RunnerDep
         page.reset()
         ctx = CaseContext(page=page, case=case_info, base_url=target_url, credentials=creds, data=row,
                           recording=case.recording, get_client=get_client,
+                          options={"guard": ("careful" if plan.get("allow_data_changes") else "read_only")
+                                   if deps.use_brain else "off"},
                           new_recorder=lambda: StepRecorder(shot_dir, rel))
         outcome = APPROACHES[name].run(ctx)
         if (name == "agent_dom" and outcome.status == "failed" and outcome.failure_type == "product_defect"
@@ -144,6 +153,9 @@ def _run_row(page: Page, case: Case, project: Project, run: Run, deps: RunnerDep
         memory = brain.remember(dict((project.plan or {}).get("memory") or {}), case.title,
                                 [log.description for log in outcome.logs if log.status == "passed"])
         project.plan = {**(project.plan or {}), "memory": memory}
+    if deps.use_brain and plan.get("check_truncation", True) and used and used != "api":
+        for finding in find_unreadable_text(get_client("vision"), page):
+            report_finding(session, project.id, finding)
     mode = "heal" if names.index(used) > 0 and names[0] in ("replay", "keyword") else MODE_OF[used]
     return outcome, used, mode
 
@@ -186,7 +198,7 @@ def execute_run(run_id: int, deps: RunnerDeps | None = None, *, headless: bool =
                     for attempt in (0, 1):
                         try:
                             outcome, used, mode = _run_row(page, case, project, run, deps, heal, target_url,
-                                                           row, clients, row_no)
+                                                           row, clients, row_no, session=s)
                         except Exception as exc:  # one broken case must not stop the run
                             if attempt == 0 and _browser_died(exc):  # Chrome crashed: restart it, retry once
                                 try:

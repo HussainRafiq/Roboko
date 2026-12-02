@@ -184,7 +184,7 @@ async function tabPlan(p) {
       <div class="row"><input type="number" id="gen-n" value="20" min="1" max="100" style="width:80px"><button class="pri" onclick="genCases(this)">Generate test cases</button><span class="mut sm">AI picks UI/API and data sets per case</span></div><br>
       <div class="row"><input type="number" id="dis-n" value="15" min="1" max="60" style="width:80px"><button onclick="discover(this)">Discover site (model-based)</button><span class="mut sm">crawl pages, add path tests</span></div><br>
       <div class="row"><label class="chk" style="margin:0">Import Gherkin:</label><input type="file" id="feat" accept=".feature,.txt" onchange="importFeature()" style="width:auto"></div></div></div>
-    <div class="card"><h3>3 · Test plan</h3><div class="grid2"><div>
+    <div class="card"><h3>3 · Test plan</h3><label>Guide for the AI tester (it follows this in every test, e.g. which company workspace to use)</label><textarea id="pl-guide">${pl.guide || ''}</textarea><div class="grid2"><div>
       <label>In scope (one per line)</label><textarea id="pl-in">${pl.in_scope.join('\n')}</textarea>
       <label>Out of scope</label><textarea id="pl-out">${pl.out_of_scope.join('\n')}</textarea>
       <label>Pages to audit (paths, one per line)</label><textarea id="pl-pages">${pl.pages.join('\n')}</textarea>
@@ -206,7 +206,7 @@ const checked = name => [...document.querySelectorAll(`input[name="${name}"]:che
 async function savePlan() {
   const num = id => +$(id).value;
   await api(`/projects/${S.pid}/plan`, { method: 'PUT', json: {
-    in_scope: lines($('#pl-in').value), out_of_scope: lines($('#pl-out').value), pages: lines($('#pl-pages').value), risks: lines($('#pl-risks').value),
+    guide: $('#pl-guide').value.trim(), in_scope: lines($('#pl-in').value), out_of_scope: lines($('#pl-out').value), pages: lines($('#pl-pages').value), risks: lines($('#pl-risks').value),
     browsers: checked('pl-b'), viewports: checked('pl-v'), perf_targets: { load_ms: num('#pf-load'), ttfb_ms: num('#pf-ttfb'), page_kb: num('#pf-kb') },
     exit_criteria: { min_pass_rate: num('#ec-pass'), min_executed_pct: num('#ec-exec'), max_open_critical: num('#ec-crit'), max_open_major: num('#ec-maj'),
       all_high_priority_pass: $('#ec-hi').checked, require_uat: $('#ec-uat').checked, required_audits: checked('ec-aud') },
@@ -295,7 +295,7 @@ async function tabRuns(p) {
 }
 async function paintRuns() {
   const runs = await api(`/projects/${S.pid}/runs`);
-  put('#runs-body', runs.length ? h`<table><tr><th>Run</th><th>Status</th><th>Kind</th><th>Browser</th><th>Result</th><th>Started</th></tr>${runs.map(r => h`<tr class="click" onclick="openRun(${r.id})"><td>#${r.id}</td><td>${badge(r.status)}${r.status === 'running' ? raw(' <span class="spin"></span>') : ''}</td><td>${r.mode}</td><td>${r.browser}${r.viewport ? ' ' + r.viewport : ''}</td>
+  put('#runs-body', runs.length ? h`<table><tr><th>Run</th><th>Status</th><th>Kind</th><th>Browser</th><th>Result</th><th>Started</th></tr>${runs.map(r => h`<tr class="click" onclick="openRun(${r.id})"><td>#${r.id}</td><td>${r.excluded ? h`<span class="pill warn" title="${r.excluded}">not counted</span> ` : ''}${badge(r.status)}${r.status === 'running' ? raw(' <span class="spin"></span>') : ''}</td><td>${r.mode}</td><td>${r.browser}${r.viewport ? ' ' + r.viewport : ''}</td>
     <td>${r.mode === 'audit' ? h`${(r.summary || {}).findings ?? 0} findings` : h`${r.passed}/${r.total} passed`}</td><td class="mut">${date(r.started_at)}</td></tr>`)}</table>` : h`<div class="empty">No runs yet.</div>`);
   clearTimeout(S.timer);
   if (runs.some(r => ['running', 'queued'].includes(r.status)) && S.tab === 'runs') S.timer = setTimeout(paintRuns, 3000);

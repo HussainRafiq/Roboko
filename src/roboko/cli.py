@@ -208,6 +208,31 @@ def allow_data_changes(project: str, off: bool = False):
         typer.echo(f"Data-changing tests {'blocked' if off else 'allowed'}")
 
 
+@app.command("exclude-run")
+def exclude_run(project: str, run_ids: str, reason: str = "broken by the test tool", undo: bool = False):
+    """Leave runs (e.g. "2,3,5") out of pass rate, trend and sign-off. They stay in history."""
+    with session_scope() as s:
+        pid = _pid(s, project)
+        excluded = dict(services.get_plan(s, pid)["plan"].get("excluded_runs") or {})
+        for rid in (x.strip() for x in run_ids.split(",") if x.strip()):
+            if undo:
+                excluded.pop(rid, None)
+            else:
+                excluded[rid] = reason
+        services.update_plan(s, pid, {"excluded_runs": excluded})
+        typer.echo(f"Excluded runs: {', '.join(sorted(excluded, key=int)) or 'none'}")
+
+
+@app.command()
+def guide(project: str, text: str = typer.Argument("", help="new guide; omit to show the current one")):
+    """Standing instructions the AI tester follows in every test of this project."""
+    with session_scope() as s:
+        pid = _pid(s, project)
+        if text:
+            services.update_plan(s, pid, {"guide": text})
+        typer.echo(services.get_plan(s, pid)["plan"]["guide"] or "(no guide)")
+
+
 @app.command("set-llm")
 def set_llm(project: str, provider: str = "", model: str = "", generate: str = "",
             agent: str = "", analyze: str = "", base_url: str = ""):

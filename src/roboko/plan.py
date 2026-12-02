@@ -32,6 +32,9 @@ DEFAULT_PLAN: dict = {
         "required_audits": ["accessibility", "performance", "security", "ui"], "require_uat": False,
     },
     "risks": [],
+    "guide": "",  # standing instructions for the AI tester (workspace to use, things to avoid, ...)
+    "check_truncation": True,  # report cut-off text that hovering does not reveal
+    "excluded_runs": {},  # run id -> why it is left out of pass rate, trend and sign-off
     "allow_data_changes": False,  # tests that create/edit/delete need this
     "approaches": {"vision_fallback": True, "second_opinion": True},  # escalate to screenshot-based AI when DOM AI is stuck
 }

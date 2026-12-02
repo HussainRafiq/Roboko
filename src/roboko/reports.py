@@ -8,7 +8,7 @@ from jinja2 import Environment, select_autoescape
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from .db import Case, Result, Run
+from .db import Case, Project, Result, Run
 from .llm import LLMClient, LLMRouter, resolve
 
 RECENT = 10
@@ -24,7 +24,8 @@ def project_analytics(s: Session, project_id: int) -> dict:
     results = list(s.scalars(
         select(Result).join(Run).where(Run.project_id == project_id).order_by(Result.id)
     ))
-    counted = [r for r in results if r.status != "skipped"]
+    excluded = (s.get(Project, project_id).plan or {}).get("excluded_runs") or {}
+    counted = [r for r in results if r.status != "skipped" and str(r.run_id) not in excluded]
 
     per_case: dict[int, list[Result]] = defaultdict(list)
     for r in counted:
@@ -51,7 +52,7 @@ def project_analytics(s: Session, project_id: int) -> dict:
         "run_id": run.id, "started_at": run.started_at.isoformat(),
         "total": len(by_run[run.id]),
         "pass_rate": _rate(sum(r.status == "passed" for r in by_run[run.id]), len(by_run[run.id])),
-    } for run in runs[-20:]]
+    } for run in [x for x in runs if by_run[x.id]][-20:]]  # audits and excluded runs are not 0%
 
     defects = [r.defect for r in results if r.defect]
     trace: dict[str, dict] = {}

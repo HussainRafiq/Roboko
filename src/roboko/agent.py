@@ -7,6 +7,7 @@ Two flavours share this loop: DOM/accessibility-tree mode (cheap, default) and v
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 
 from .brain import builtin_values
@@ -29,7 +30,8 @@ Actions:
 {"action":"assert_text","text":"text that must be visible"}
 {"action":"assert_url","text":"substring of the URL"}
 {"action":"done","verdict":"pass|fail","message":"short reason"}
-Rules: perform every action the test steps ask for once, even if the screen already looks that way (select the \nrequested view or option anyway), and never repeat it. Do the minimum steps needed; before verdict "pass" add at least one assert_text/assert_url \
+Rules: assert only text that appears in the page snapshot you were given (content scrolled out of view is \
+not there); an empty-state message is correct behaviour when there is no data, unless the case requires data. perform every action the test steps ask for once, even if the screen already looks that way (select the \nrequested view or option anyway), and never repeat it. Do the minimum steps needed; before verdict "pass" add at least one assert_text/assert_url \
 that proves the expected result; use verdict "fail" if the app clearly misbehaves or the goal is impossible; \
 never leave the application under test and NEVER invent URLs or paths: navigate only to a URL stated in the
 test case or shown as a link on the page. If the page looks empty or is still loading, use {"action":"wait"}."""
@@ -40,6 +42,30 @@ see (e.g. canvas or unlabelled widgets), you may use {"action":"click_xy","x":N,
 coordinates from the screenshot. Coordinates are fragile, so use them sparingly."""
 
 MAX_CONSECUTIVE_ERRORS = 3
+RISKY_NAME = re.compile(r"\b(send|delete|remove|call|invite|hire|pay|buy|submit|save|create|approve|reject|book|"
+                        r"publish|log ?out|sign ?out|dark|light|theme|clock (in|out))\b", re.I)
+
+
+# Never clicked by the AI on its own, even when data changes are allowed: they reach people or money.
+NEVER_NAME = re.compile(r"\b(call|pay|buy|purchase|hire|log ?out|sign ?out)\b", re.I)
+
+
+def _blocked(kind: str, element: dict | None, guard: str = "read_only") -> str:
+    """Why a click is refused ('' = allowed). guard: read_only | careful (data changes allowed) | off."""
+    if guard == "off":
+        return ""
+    if kind == "click_xy":
+        return "blind coordinate clicks are not allowed"
+    if kind != "click" or element is None:
+        return ""
+    name = accessible_name(element)
+    if not name:
+        return "clicking a control with no name is not allowed"
+    if NEVER_NAME.search(name):
+        return f"'{name[:40]}' reaches people or money; the AI may not click it"
+    if guard == "read_only" and RISKY_NAME.search(name):
+        return f"'{name[:40]}' could change data or settings; not allowed in read-only testing"
+    return ""
 
 
 @dataclass
@@ -76,6 +102,8 @@ def _prompt(case: dict, secrets: dict, history: list[str], snap: dict, data: dic
     merged = {**(case.get("test_data") or {}), **(data or {})}
     values = ", ".join("{{" + k + "}}=" + str(v) for k, v in merged.items()) or "(none)"
     extra = ""
+    if case.get("guide"):
+        extra += f"PROJECT GUIDE (always follow it, before the test case):\n{case['guide']}\n"
     if case.get("checks"):
         extra += "\nPROVE ALL OF THESE before done/pass:\n" + "\n".join(f"- {c}" for c in case["checks"])
     if case.get("knowledge"):
@@ -115,6 +143,7 @@ def explore(
     max_steps: int = 25,
     data: dict | None = None,
     vision: bool = False,
+    guard: str = "off",
 ) -> Outcome:
     """Run the test case with the LLM in the loop and return the outcome + recording."""
     recorded: list[dict] = []
@@ -122,18 +151,24 @@ def explore(
     errors = 0
     verified: set[tuple] = set()  # assertions that already held
     repeats = 0
+    failed_asserts = 0
     clicks: list = []  # recent click targets, to notice a stuck loop
     system = SYSTEM + (VISION_ADDENDUM if vision else "")
     values = {**credentials, **(data or {})}
 
     def run_step(step: dict, element: dict | None = None, idx: int | None = None) -> bool:
-        nonlocal errors
+        nonlocal errors, failed_asserts
         desc = describe(step, element)
         try:
             execute(page, step, base_url=base_url, credentials=values, idx=idx)
         except AssertionFailed as exc:
             recorder.log(page, desc, "failed", str(exc))
-            raise
+            failed_asserts += 1
+            if failed_asserts > 1:
+                raise
+            history.append(f"{len(history) + 1}. {desc} -> NOT VISIBLE ({exc}). It may be scrolled out of view "
+                           "or worded differently. Assert only text shown in CURRENT PAGE, or finish with fail.")
+            return False
         except StepError as exc:
             recorder.log(page, desc, "failed", str(exc))
             history.append(f"{len(history) + 1}. {desc} -> ERROR {exc}")
@@ -215,6 +250,11 @@ def explore(
                                        "assertion, so the run was closed as passed).", recorder.logs,
                                        {"version": 1, "steps": recorded})
                     continue
+            why = _blocked(kind, element, guard)
+            if why:
+                if reject(kind, why):
+                    break
+                continue
             if not run_step(step, element, idx) and errors >= MAX_CONSECUTIVE_ERRORS:
                 break
         return Outcome("error", "Agent could not complete the test case (too many errors or steps).",
