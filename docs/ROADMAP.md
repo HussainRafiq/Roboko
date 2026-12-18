@@ -14,7 +14,7 @@ Pick anything here. Open an issue first for large items so we can agree on the d
 - [ ] A suite of different sample applications (plain HTML, React, Flutter, non-English) run in CI
 - [ ] Make blocked button names configurable per project and not English-only
 - [ ] Faster replay on heavy single-page apps
-- [ ] Better date handling in recorded checks (week ranges, other formats and languages)
+- [ ] Better date handling in recorded checks (more formats and languages)
 
 ## Safe for teams
 - [ ] Login, roles and permissions for the web UI
