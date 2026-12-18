@@ -67,6 +67,81 @@ def test_current_dates_become_placeholders():
     assert [s["text"] for s in rec["steps"]] == ["{{month_year}}", "December 2026"]
 
 
+def test_week_ranges_and_common_dates_become_placeholders():
+    """A week heading and ordinary English dates must not be saved as text that expires."""
+    from roboko.executor import execute, substitute
+
+    clock = dt.datetime(2026, 12, 2)  # Wednesday; that week is Mon 30 Nov – Sun 6 Dec
+    values = brain.builtin_values(clock)
+    recorded = brain.templatize(
+        {"steps": [
+            {"action": "assert_text", "text": "30 Nov – 6 Dec 2026"},
+            {"action": "assert_text", "text": "30 Nov - 6 Dec 2026"},
+            {"action": "assert_text", "text": "30 Nov — 6 Dec 2026"},
+            {"action": "assert_text", "text": "Showing 2 Dec 2026 (2 December 2026)"},
+            {"action": "assert_text", "text": "December 2, 2026, then 3 Dec 2026"},
+            {"action": "assert_text", "text": "3 December 2026 or December 3, 2026"},
+            {"action": "assert_text", "text": "23 Nov – 29 Nov 2026"},  # the previous week
+            {"action": "assert_text", "text": "12 Dec 2026 and 22 Dec 2026"},
+            {"action": "assert_text", "text": "12 December 2026 and 13 Dec 2026"},
+            {"action": "assert_text", "text": "Q4 December 2026"},
+            {"action": "type", "text": "30 Nov – 6 Dec 2026"},
+        ]},
+        values,
+    )
+    assert [step["text"] for step in recorded["steps"]] == [
+        "{{week_range}}",
+        "{{week_range_hyphen}}",
+        "{{week_range_em}}",
+        "Showing {{today_medium}} ({{today_long}})",
+        "{{today_us}}, then {{tomorrow_medium}}",
+        "{{tomorrow_long}} or {{tomorrow_us}}",
+        "23 Nov – 29 Nov 2026",
+        "12 Dec 2026 and 22 Dec 2026",
+        "12 December 2026 and 13 Dec 2026",
+        "Q4 {{month_year}}",
+        "30 Nov – 6 Dec 2026",
+    ]
+    # Sunday's medium date is a suffix of the week heading. The week must win for every dash.
+    sunday = brain.builtin_values(dt.datetime(2026, 12, 6))
+    sunday_rec = brain.templatize(
+        {"steps": [
+            {"action": "assert_text", "text": "Week of 30 Nov – 6 Dec 2026"},
+            {"action": "assert_text", "text": "Week of 30 Nov - 6 Dec 2026"},
+            {"action": "assert_text", "text": "Week of 30 Nov — 6 Dec 2026"},
+        ]},
+        sunday,
+    )
+    assert [s["text"] for s in sunday_rec["steps"]] == [
+        "Week of {{week_range}}",
+        "Week of {{week_range_hyphen}}",
+        "Week of {{week_range_em}}",
+    ]
+    # Replay must match the same dash style on a page in the same week and the next week.
+    later = brain.builtin_values(dt.datetime(2026, 12, 9))
+    assert later["week_range"] == "7 Dec – 13 Dec 2026"
+    assert substitute("{{week_range}} due {{today_medium}}", later) == "7 Dec – 13 Dec 2026 due 9 Dec 2026"
+    for step, same_week_text, next_week_text in (
+        (recorded["steps"][0], "30 Nov – 6 Dec 2026", "7 Dec – 13 Dec 2026"),
+        (recorded["steps"][1], "30 Nov - 6 Dec 2026", "7 Dec - 13 Dec 2026"),
+        (recorded["steps"][2], "30 Nov — 6 Dec 2026", "7 Dec — 13 Dec 2026"),
+    ):
+        for page_text, run_values in ((same_week_text, values), (next_week_text, later)):
+            page = FakePage()
+            page.visible_text = lambda text=page_text: text
+            execute(page, step, base_url="http://app", credentials=run_values)
+    # Single-digit week start must not rewrite a two-digit day prefix.
+    same_month = brain.templatize(
+        {"steps": [{"action": "assert_text", "text": "17 Dec – 13 Dec 2026"}]},
+        later,
+    )
+    assert same_month["steps"][0]["text"] == "17 Dec – 13 Dec 2026"
+    year_end = brain.builtin_values(dt.datetime(2026, 12, 31))
+    assert year_end["week_range"] == "28 Dec 2026 – 3 Jan 2027"
+    assert year_end["week_range_hyphen"] == "28 Dec 2026 - 3 Jan 2027"
+    assert year_end["week_range_em"] == "28 Dec 2026 — 3 Jan 2027"
+
+
 class ViewPage(FakePage):
     """A segmented control: clicking a view name selects it."""
 

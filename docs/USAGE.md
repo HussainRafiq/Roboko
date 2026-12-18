@@ -59,7 +59,7 @@ Expect text "Welcome"
 
 **Data rows** run one case with several inputs; refer to values as `{{email}}`. Each row keeps its own recording.
 
-**Built-in values:** `{{today}}`, `{{today_day}}`, `{{tomorrow}}`, `{{month_year}}`, `{{year}}`.
+**Built-in values:** `{{today}}`, `{{today_day}}`, `{{today_medium}}` (`2 Dec 2026`), `{{today_long}}` (`2 December 2026`), `{{today_us}}` (`December 2, 2026`), `{{tomorrow}}`, `{{tomorrow_medium}}`, `{{tomorrow_long}}`, `{{tomorrow_us}}`, `{{month_year}}`, `{{year}}`, `{{week_range}}` (`30 Nov – 6 Dec 2026`), `{{week_range_hyphen}}` (`30 Nov - 6 Dec 2026`), and `{{week_range_em}}` (`30 Nov — 6 Dec 2026`). Recorded checks replace the current week and these English dates, so a replay the next week still matches.
 
 **API cases** call the backend directly:
 
